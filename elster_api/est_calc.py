@@ -31,6 +31,21 @@ PARAMS = {
         "riester_max": 2100,
         "craftsman_rate": 0.20, "craftsman_max": 1200,
     },
+    # 2026: Steueränderungsgesetz 2025 (commute 0,38 € from the first km) and the higher
+    # § 10 (3) cap; source steuertipps.de "Pauschbeträge 2025/2026" (checked 29.11.2026).
+    # Not yet verified against a reference calculation.
+    2026: {
+        "employee_allowance": 1230,
+        "pension_wk_allowance": 102,
+        "commute_rate": (0.38, 0.38),
+        "pension_cap": 30826,
+        "other_cap_reduced": 1900,
+        "other_cap_full": 2800,
+        "special_allowance": 36,
+        "riester_base_bonus": 175,
+        "riester_max": 2100,
+        "craftsman_rate": 0.20, "craftsman_max": 1200,
+    },
 }
 
 
@@ -64,9 +79,10 @@ class Data:
         return default
 
 
-def calculate(year):
+def calculate(year, data=None):
+    """data: the estYYYY.json content; read from EST_DATA_DIR when None."""
     p = PARAMS[year]
-    d = Data(est_prefill.load(year))
+    d = Data(data if data is not None else est_prefill.load(year))
     church = d.d["general"].get("church_rate", 0.0)
     r = {}
 

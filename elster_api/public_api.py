@@ -9,6 +9,7 @@ Endpoints:
   GET  /                         web page (notices per § 5 ERiC licence, forms)
   GET  /api/health
   POST /api/tax/income           § 32a tariff, Soli, church tax
+  POST /api/est/calc             whole joint return from estYYYY.json content (not stored)
   POST /api/grundsteuer/by       Bavarian property tax (Flächenmodell) for one unit
   POST /api/grundsteuer/by/xml   E88 declaration XML (test marker) from JSON, schema-checked
   POST /api/eric/check           ERiC schema check of an ELSTER XML (EricCheckXML)
@@ -24,6 +25,7 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
+import est_calc
 import grundsteuer_by
 import gst_by_xml
 import tax_calc
@@ -113,6 +115,19 @@ def tax_income(r: IncomeReq):
         return tax_calc.summary(r.zve, r.year, r.joint, r.church_rate)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+@app.post("/api/est/calc")
+def est_full(data: dict = Body(..., description="Inhalt einer estYYYY.json (year, general, forms)")):
+    year = data.get("year")
+    if year not in est_calc.PARAMS:
+        raise HTTPException(400, f"year must be one of {sorted(est_calc.PARAMS)}")
+    try:
+        r = est_calc.calculate(year, data)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError) as e:
+        raise HTTPException(422, f"{type(e).__name__}: {e}")
+    r["hinweis"] = "Nur Berechnung, nichts gespeichert oder übermittelt."
+    return r
 
 
 class GrundsteuerReq(BaseModel):
