@@ -6,7 +6,15 @@ freies Programm mit öffentlichem Quellcode auszulegen ist. Die Antwort wird hie
 ergänzt, sobald sie vorliegt.
 
 - Original als PDF: [2026-10-02_hersteller_id_erica.pdf](2026-10-02_hersteller_id_erica.pdf)
-- Stand: **Antwort ausstehend**
+- Stand: **Zwischennachricht erhalten, Antwort zur Lizenzfrage ausstehend** (29.11.2026)
+
+**Verlauf**
+
+| Datum | Von | Inhalt |
+|---|---|---|
+| 12.10.2026 | ELSTER-Team (Hersteller-ID-Antrag) | Der Produktname „erica“ ist nicht möglich, weil er zu nah an „ERiC“ liegt; ein anderer Name ist zu wählen. Erinnerung am 27.10.2026. |
+| 10.11.2026 | Bayerisches Landesamt für Steuern, Verfahrensmanagement IuK 26 (Az. O 2351.2.1-940/2 IuK26) | Zwischennachricht: Der technische Support kümmert sich um die Anfrage. Die Benennung sei bereits angesprochen, die weiteren Themen seien noch in Klärung; die Antwort kommt direkt vom Support. |
+| 29.11.2026 | Georg Heiß an das ELSTER-Team | Neuer Produktname **„taxsoma“**, die übrigen Angaben des Antrags bleiben unverändert. Das Repository heißt seitdem <https://github.com/gerontec/taxsoma>. |
 
 ---
 
