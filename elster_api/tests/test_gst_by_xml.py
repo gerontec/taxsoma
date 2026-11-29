@@ -61,13 +61,15 @@ def test_empty_values_are_left_out():
     xml, e88 = _e88()
     assert e88.find(".//e:E7423616", NS) is None          # no Nutzfläche
     assert "<E7401126" not in xml                          # no Hausnummerzusatz
-    assert e88.find(".//e:Vorsatz/e:IDEhefrau", NS).text == "10987654321"
+    assert e88.find(".//e:Vorsatz/e:ID", NS) is None           # IdNr only in the income tax Vorsatz
+    owners = e88.findall(".//e:Eigentuemer", NS)
+    assert owners[1].find("e:E7404524", NS) is None             # spouse with the same address
 
 
 def test_correction_goes_into_supplementary_details():
     _, e88 = _e88()
     erg = e88.find(".//e:Erg_Angaben", NS)
-    assert erg.find("e:E7411707", NS).text == "1"
+    assert erg.find("e:E7411707", NS) is None                   # tick box unknown for 2022
     assert erg.find("e:E7411702", NS).text.startswith("Berichtigung")
 
 

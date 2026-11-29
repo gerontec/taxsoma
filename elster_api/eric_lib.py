@@ -138,10 +138,13 @@ class Eric:
     def create_th(self, xml, datenart="ESt", verfahren="ElsterErklaerung", vorgang="send-Auth",
                   testmerker="700000004", hersteller_id=None,
                   daten_lieferant="Softwaretester ERiC", version_client="1"):
-        """Let ERiC wrap <DatenTeil> with a <TransferHeader> (returns the full XML)."""
+        """Let ERiC wrap <DatenTeil> with a <TransferHeader> (returns the full XML).
+
+        testmerker None (or "") = real transfer without test marker.
+        """
         hersteller_id = hersteller_id or HERSTELLER_ID
-        enc = [v.encode() for v in (xml, verfahren, datenart, vorgang, testmerker,
-                                    hersteller_id, daten_lieferant, version_client)]
+        enc = [v.encode() if v else None for v in (xml, verfahren, datenart, vorgang, testmerker,
+                                                   hersteller_id, daten_lieferant, version_client)]
         return self._call_buf(self.lib.EricCreateTH, *enc, None)
 
     def make_elster_stnr(self, stnr, land, bufa):

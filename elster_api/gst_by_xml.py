@@ -57,19 +57,28 @@ def gw1(d, u, persons):
           ("E7401121", persons[d["sender"]]["zip"] if not u.get("zip") else u["zip"]),
           ("E7401122", u.get("city", d["gemeinde"])))
     group(g, "Eigentumsverh", ("E7401340", u["eigentumsverh"]))
+    first_addr = None
     for nr, (pkey, num, den) in enumerate(u["owners"], 1):
         p = persons[pkey]
+        addr = (p["street"], p["house_no"], p["zip"], p["city"])
+        # spouses with the same address: the address is given for the first person only (ERiC hint)
+        same = u["eigentumsverh"] == "4" and nr > 1 and addr == first_addr
+        first_addr = first_addr or addr
         e = ET.SubElement(g, "Eigentuemer")
         for f, v in (("Beteiligter", nr), ("E7404510", p["anrede"]), ("E7404513", p["first_name"]),
-                     ("E7404511", p["name"]), ("E7404518", p["birth"]), ("E7404519", p["idnr"]),
-                     ("E7404524", p["street"]), ("E7404525", p["house_no"]),
-                     ("E7404540", p["zip"]), ("E7404522", p["city"])):
+                     ("E7404511", p["name"]), ("E7404518", p["birth"]), ("E7404519", p["idnr"])):
             sub(e, f, v)
+        if not same:
+            for f, v in zip(("E7404524", "E7404525", "E7404540", "E7404522"), addr):
+                sub(e, f, v)
+        sub(e, "E7404573", p.get("stnr_elster"))   # income tax number, 13 digit ELSTER format
         group(e, "Anteil", ("E7404570", num), ("E7404571", den))
     # a corrected declaration (§ 153 AO) has no own "Grund der Feststellung" in E88 v2: it is the
     # same Hauptfeststellung again, with the corrections spelled out in the supplementary details
     if u.get("ergaenzung"):
-        group(g, "Erg_Angaben", ("E7411707", "1"), ("E7486500", d.get("erg_grund", "3")),
+        # E7411707 (tick box) is not supported for the 2022 declarations (ERiC rule formalePruefung)
+        tick = "1" if int(d["zeitraum"]) > 2022 else None
+        group(g, "Erg_Angaben", ("E7411707", tick), ("E7486500", d.get("erg_grund", "3")),
               ("E7411702", u["ergaenzung"][:999]))
     ev = u.get("empfangsv")
     if ev:
@@ -79,8 +88,8 @@ def gw1(d, u, persons):
                      ("E7404624", p["street"]), ("E7404625", p["house_no"]), ("E7404640", p["zip"]),
                      ("E7404622", p["city"]), ("E7412201", p.get("phone"))):
             sub(e, f, v)
-        if len(u["owners"]) > 1:
-            sub(e, "E7412901", "1")   # authorised by all co-owners (Bruchteilsgemeinschaft)
+        if u["eigentumsverh"] == "6":
+            sub(e, "E7412901", "1")   # authorised by all co-owners: only for a Bruchteilsgemeinschaft
     return g
 
 
@@ -113,11 +122,9 @@ def gw2(d, u):
 
 def vorsatz(d, u, persons, ewaz):
     s = persons[d["sender"]]
-    ids = [persons[k]["idnr"] for k, _, _ in u["owners"]]
     v = ET.Element("Vorsatz")
+    # no ID / IDEhefrau: ERiC allows them only for the income tax return (rule Vorsatzdaten_ID_nicht_erlaubt)
     for f, val in (("Unterfallart", "88"), ("Vorgang", "01"), ("Aktenzeichen", ewaz),
-                   ("ID", ids[0] if len(ids) == 1 else s["idnr"]),
-                   ("IDEhefrau", next((i for i in ids if i != s["idnr"]), None) if len(ids) > 1 else None),
                    ("Zeitraum", d["zeitraum"]), ("AbsName", f"{s['first_name']} {s['name']}"),
                    ("AbsStr", f"{s['street']} {s['house_no']}"), ("AbsPlz", s["zip"]), ("AbsOrt", s["city"]),
                    ("Copyright", "(C) 2026 gerontec taxsoma"), ("OrdNrArt", "A")):
@@ -159,12 +166,17 @@ def xsd_check(xml_text):
     return [] if ok else [f"line {e.line}: {e.message}" for e in schema.error_log]
 
 
-def generate(eric, d, u, validate=False):
+def generate(eric, d, u, validate=False, testmerker=TEST_MERKER, daten_lieferant=None):
+    """Full ELSTER XML for one unit. testmerker None = real transfer (only with an own
+    manufacturer id); daten_lieferant defaults to ERiC's test value."""
     rc, ewaz = eric.make_elster_ewaz(u["aktenzeichen"], d["land"])
     if rc != 0:
         raise RuntimeError(f"Aktenzeichen {u['aktenzeichen']}: {ewaz}")
     body = datenteil(d, u, ewaz)
-    rc, full = eric.create_th(body, datenart=DATENART, testmerker=TEST_MERKER)
+    kw = {"datenart": DATENART, "testmerker": testmerker}
+    if daten_lieferant:
+        kw["daten_lieferant"] = daten_lieferant
+    rc, full = eric.create_th(body, **kw)
     if rc != 0:
         raise RuntimeError(f"EricCreateTH rc={rc}: {full[:500]}")
     result = None
