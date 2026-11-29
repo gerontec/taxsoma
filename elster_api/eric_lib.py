@@ -83,6 +83,7 @@ class Eric:
         lib.EricCloseHandleToCertificate.argtypes = [u32]
         lib.EricCreateTH.argtypes = [cp, cp, cp, cp, cp, cp, cp, cp, cp, vp]
         lib.EricMakeElsterStnr.argtypes = [cp, cp, cp, vp]
+        lib.EricMakeElsterEWAz.argtypes = [cp, cp, vp]
         lib.EricHoleFinanzaemter.argtypes = [cp, vp]
         lib.EricCheckXML.argtypes = [cp, cp, vp]
         lib.EricGetAuswahlListen.argtypes = [cp, cp, vp]
@@ -150,6 +151,13 @@ class Eric:
 
     def tax_offices(self, land):
         return self._call_buf(self.lib.EricHoleFinanzaemter, land.encode())
+
+    def make_elster_ewaz(self, aktenzeichen, land):
+        """Einheitswert-Aktenzeichen as printed on the notice (e.g. 123/456/7890/123/456/7) -> ELSTER format.
+
+        land: Landeskuerzel such as "BY".
+        """
+        return self._call_buf(self.lib.EricMakeElsterEWAz, aktenzeichen.encode(), land.encode())
 
     def choice_list(self, datenart, field):
         """Allowed values of an enumerated field (e.g. religion codes)."""

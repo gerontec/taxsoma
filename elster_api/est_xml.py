@@ -270,7 +270,7 @@ def vorsatz(year, data, stnr13):
              ("ID", a["idnr"]), ("IDEhefrau", g["person_b"]["idnr"]), ("Zeitraum", str(year)),
              ("AbsName", f"{a['first_name']} {a['name']}"),
              ("AbsStr", f"{adr['street']} {adr['house_no']}"), ("AbsPlz", adr["zip"]),
-             ("AbsOrt", adr["city"]), ("Copyright", "(C) 2026 gerontec elster_api"),
+             ("AbsOrt", adr["city"]), ("Copyright", "(C) 2026 gerontec taxsoma"),
              ("OrdNrArt", "S")]
     for i, (k, val) in enumerate(items):
         n = v.child(k, None)
