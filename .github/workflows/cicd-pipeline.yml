@@ -1,6 +1,10 @@
 name: CI/CD Pipeline
 
-on: push
+# taxsoma: the DigitalService pipeline (ERiC from their S3 bucket, deploy to their
+# staging) cannot run in this fork; elster-api uses taxsoma-ci.yml instead.
+on:
+  push:
+    branches-ignore: [elster-api]
 
 concurrency:
   group: ${{ github.ref }}

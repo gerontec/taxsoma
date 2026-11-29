@@ -1,0 +1,25 @@
+name: taxsoma CI
+
+# Runs without ERiC and without secrets: syntax of elster_api, tax maths and the
+# GrundsteuerBY XML builder on invented sample data. ERiC (and its XSD) may not be
+# redistributed, so the schema test is skipped here.
+on:
+  push:
+    branches: [elster-api]
+  pull_request:
+    branches: [elster-api]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest lxml
+      - run: python -m py_compile elster_api/*.py
+      - run: python -m pytest -q -c /dev/null --rootdir elster_api elster_api/tests
