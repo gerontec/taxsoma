@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""taxsoma public service: check and calculate only, nothing is transmitted to ELSTER.
+
+  uvicorn public_api:app --host 127.0.0.1 --port 8097
+
+No personal data is stored: requests are processed in memory and discarded; ERiC's log
+file goes to ERIC_LOG_DIR (a tmpfs on the server) and is deleted after every request.
+Endpoints:
+  GET  /                         web page (notices per § 5 ERiC licence, forms)
+  GET  /api/health
+  POST /api/tax/income           § 32a tariff, Soli, church tax
+  POST /api/grundsteuer/by       Bavarian property tax (Flächenmodell) for one unit
+  POST /api/grundsteuer/by/xml   E88 declaration XML (test marker) from JSON, schema-checked
+  POST /api/eric/check           ERiC schema check of an ELSTER XML (EricCheckXML)
+Env: ERIC_HOME, ERIC_LOG_DIR, TAXSOMA_RATE (requests per minute and client, default 30).
+"""
+import glob
+import os
+import threading
+import time
+from collections import defaultdict, deque
+
+from fastapi import Body, FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
+
+import grundsteuer_by
+import gst_by_xml
+import tax_calc
+
+MAX_BODY = 2 * 1024 * 1024
+RATE = int(os.environ.get("TAXSOMA_RATE", "30"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATENARTEN = {"GrundsteuerBY_2", "ESt_2025"}
+
+app = FastAPI(title="taxsoma", version="0.1",
+              description="Prüfen und Rechnen, ohne Übermittlung an die Finanzverwaltung.")
+
+_hits = defaultdict(deque)
+_hits_lock = threading.Lock()
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    if request.url.path.startswith("/api/") and request.method == "POST":
+        if int(request.headers.get("content-length") or 0) > MAX_BODY:
+            return JSONResponse({"detail": "request too large (max 2 MB)"}, status_code=413)
+        client = (request.headers.get("x-forwarded-for") or request.client.host).split(",")[0].strip()
+        now = time.monotonic()
+        with _hits_lock:
+            q = _hits[client]
+            while q and now - q[0] > 60:
+                q.popleft()
+            if len(q) >= RATE:
+                return JSONResponse({"detail": f"rate limit {RATE}/min"}, status_code=429)
+            q.append(now)
+    return await call_next(request)
+
+
+_eric, _eric_error = None, None
+try:
+    import eric_lib
+    _eric = eric_lib.Eric(os.environ["ERIC_HOME"])
+except Exception as e:  # tax maths stays usable without ERiC
+    _eric_error = str(e)
+
+
+def eric():
+    if _eric is None:
+        raise HTTPException(503, f"ERiC not available: {_eric_error}")
+    return _eric
+
+
+def _clean_logs():
+    for f in glob.glob(os.path.join(os.environ.get("ERIC_LOG_DIR", "/nonexistent"), "eric*.log")):
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+
+
+@app.get("/")
+def index():
+    return FileResponse(os.path.join(HERE, "static", "index.html"))
+
+
+@app.get("/datenschutz-steuerverwaltung.txt")
+def notice_tax_admin():
+    return FileResponse(os.path.join(HERE, "static", "datenschutz-steuerverwaltung.txt"),
+                        media_type="text/plain; charset=utf-8")
+
+
+@app.get("/api/health")
+def health():
+    version = None
+    if _eric is not None:
+        rc, xml = _eric.version()
+        version = rc == 0
+    return {"ok": True, "eric": _eric is not None, "eric_version_ok": version,
+            "tax_years": sorted(tax_calc.TARIFF), "transmission": False}
+
+
+class IncomeReq(BaseModel):
+    year: int = 2025
+    zve: float = Field(..., ge=0, description="zu versteuerndes Einkommen in Euro")
+    joint: bool = False
+    church_rate: float = Field(0.0, description="0, 0.08 (BY/BW) oder 0.09")
+
+
+@app.post("/api/tax/income")
+def tax_income(r: IncomeReq):
+    try:
+        return tax_calc.summary(r.zve, r.year, r.joint, r.church_rate)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+class GrundsteuerReq(BaseModel):
+    flaeche_grundstueck_m2: float = Field(..., ge=0, description="ganze Fläche aller Flurstücke")
+    anteil_zaehler: int = Field(1, ge=1)
+    anteil_nenner: int = Field(1, ge=1)
+    wohnflaeche_m2: float = Field(0, ge=0)
+    nutzflaeche_m2: float = Field(0, ge=0, description="ohne Keller/Zubehörräume einer Wohnung")
+    hebesatz_prozent: float | None = Field(None, ge=0, le=2000)
+
+
+@app.post("/api/grundsteuer/by")
+def grundsteuer(r: GrundsteuerReq):
+    try:
+        return grundsteuer_by.messbetrag(r.flaeche_grundstueck_m2, (r.anteil_zaehler, r.anteil_nenner),
+                                         r.wohnflaeche_m2, r.nutzflaeche_m2, r.hebesatz_prozent)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/grundsteuer/by/xml")
+def grundsteuer_xml(data: dict = Body(..., description="Format wie gst_by_xml.py: land, bufa, "
+                                      "feststellung, zeitraum, gemeinde, flurstuecke, persons, "
+                                      "sender, units"),
+                    unit: str = Query(..., description="key der Einheit in units")):
+    try:
+        u = next(x for x in data.get("units", []) if x.get("key") == unit)
+    except StopIteration:
+        raise HTTPException(404, f"unit {unit} not in units")
+    try:
+        full, res = gst_by_xml.generate(eric(), data, u, validate=True)
+    except (KeyError, TypeError, ValueError, RuntimeError) as e:
+        raise HTTPException(422, f"{type(e).__name__}: {e}")
+    finally:
+        _clean_logs()
+    return {"check": res, "xml": full, "hinweis": "Testmerker gesetzt; nichts wurde übermittelt."}
+
+
+@app.post("/api/eric/check")
+def eric_check(xml: str = Body(..., media_type="application/xml"),
+               datenart: str = Query("GrundsteuerBY_2", description=", ".join(sorted(DATENARTEN)))):
+    if datenart not in DATENARTEN:
+        raise HTTPException(400, f"datenart must be one of {sorted(DATENARTEN)}")
+    try:
+        rc, out = eric().check_xml(xml, datenart)
+    finally:
+        _clean_logs()
+    return {"ok": rc == 0, "rc": rc, "result": out or (eric().error_text(rc) if rc else "")}

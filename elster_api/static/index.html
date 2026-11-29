@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>taxsoma – Steuer prüfen und rechnen</title>
+<style>
+:root { --bg:#fbfaf7; --fg:#1d1f21; --muted:#5d6166; --line:#dedad2; --card:#ffffff; --acc:#1f6f5c; --err:#a3302a; }
+@media (prefers-color-scheme: dark) { :root { --bg:#16181a; --fg:#e8e6e1; --muted:#a3a7ab; --line:#33373b; --card:#1e2124; --acc:#5fbfa3; --err:#e57a72; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width:860px; margin:0 auto; padding:24px 16px 64px; }
+h1 { font-size:1.9rem; margin:.2em 0 .1em; } h2 { font-size:1.25rem; margin:0 0 .6em; }
+p.lead { color:var(--muted); margin-top:0; }
+section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; margin:18px 0; }
+label { display:block; font-size:.9rem; color:var(--muted); margin:.5em 0 .2em; }
+input, select, textarea { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); font:inherit; }
+textarea { min-height:140px; font-family:ui-monospace, monospace; font-size:.85rem; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:0 14px; }
+button { margin-top:12px; padding:9px 16px; border:0; border-radius:6px; background:var(--acc); color:#fff; font:inherit; cursor:pointer; }
+button:disabled { opacity:.45; cursor:not-allowed; }
+pre { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:10px; overflow:auto; font-size:.85rem; white-space:pre-wrap; word-break:break-word; }
+.note { font-size:.9rem; color:var(--muted); }
+.consent { border-color:var(--acc); }
+.consent label { color:var(--fg); display:flex; gap:10px; align-items:flex-start; }
+.consent input { width:auto; margin-top:4px; }
+table { border-collapse:collapse; width:100%; font-size:.95rem; } td { padding:4px 6px; border-bottom:1px solid var(--line); } td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+.err { color:var(--err); }
+footer { color:var(--muted); font-size:.85rem; margin-top:32px; }
+a { color:var(--acc); }
+</style>
+</head>
+<body>
+<main>
+<h1>taxsoma</h1>
+<p class="lead">Steuer prüfen und rechnen – kostenlos, quelloffen, <strong>ohne Übermittlung an das Finanzamt</strong>. Eingaben werden nur für die Anfrage verarbeitet und nicht gespeichert.</p>
+
+<section class="consent" id="consent">
+<h2>Datenschutzhinweise</h2>
+<p><strong>Datenschutzhinweis durch die Finanzverwaltung:</strong><br>
+„Mit dieser Software werden personenbezogene Daten im Sinne des Art. 4 Nr. 1 Datenschutzgrundverordnung (DSGVO) und Art. 9 Abs. 1 DSGVO zum Zwecke der Verarbeitung erhoben. Neben den reinen Daten, die zur Steuerveranlagung benötigt werden, erhebt die Software Daten über die Art des Betriebssystems des Nutzers und übermittelt diese an die Finanzverwaltung. Diese Daten werden benötigt, um die ordnungsgemäße Verarbeitung der Daten sicherzustellen und Fehlern im Verarbeitungsprozess vorzubeugen. Die Nutzung der Daten erfolgt im Rahmen des Art. 6 Abs. 1 UAbs. 1 Buchst. e i.V.m. Abs. 3 UAbs. 1 Buchst. b DSGVO i.V.m. bundes- bzw. landesgesetzlicher Steuergesetze durch die Finanzverwaltung und nur für den genannten Zweck."</p>
+<p class="note">Dieser Dienst übermittelt derzeit nichts an die Finanzverwaltung. Die Prüfung läuft mit dem ELSTER Rich Client (ERiC) auf dem Server; ERiC schreibt dabei eine Protokolldatei, die nach jeder Anfrage gelöscht wird.</p>
+<p><a href="/datenschutz-steuerverwaltung.txt" target="_blank" rel="noopener">Allgemeine Informationen zur Umsetzung der datenschutzrechtlichen Vorgaben der Artikel 12 bis 14 DSGVO in der Steuerverwaltung</a></p>
+<label><input type="checkbox" id="ok"> Ich habe beide Datenschutzhinweise zur Kenntnis genommen.</label>
+</section>
+
+<section>
+<h2>Grundsteuer Bayern (Flächenmodell)</h2>
+<div class="grid">
+<div><label for="g_flaeche">Fläche aller Flurstücke (m²)</label><input id="g_flaeche" type="number" min="0" value="1176"></div>
+<div><label for="g_z">Anteil Zähler</label><input id="g_z" type="number" min="1" value="294"></div>
+<div><label for="g_n">Anteil Nenner</label><input id="g_n" type="number" min="1" value="1000"></div>
+<div><label for="g_wohn">Wohnfläche (m²)</label><input id="g_wohn" type="number" min="0" value="90"></div>
+<div><label for="g_nutz">Nutzfläche (m², ohne Keller einer Wohnung)</label><input id="g_nutz" type="number" min="0" value="0"></div>
+<div><label for="g_hebe">Hebesatz der Gemeinde (%)</label><input id="g_hebe" type="number" min="0" value="260"></div>
+</div>
+<button class="go" data-run="gst" disabled>Berechnen</button>
+<div id="gst_out"></div>
+<p class="note">0,04 €/m² Grund und Boden, 0,50 €/m² Gebäudefläche, Messzahl 70 % für Wohnfläche (BayGrStG). Ermäßigungen und Flächen über 10.000 m² sind nicht berücksichtigt.</p>
+</section>
+
+<section>
+<h2>Einkommensteuer (Tarif § 32a EStG)</h2>
+<div class="grid">
+<div><label for="e_zve">zu versteuerndes Einkommen (€)</label><input id="e_zve" type="number" min="0" value="50000"></div>
+<div><label for="e_year">Jahr</label><select id="e_year"><option>2023</option><option>2024</option><option selected>2025</option><option>2026</option></select></div>
+<div><label for="e_joint">Veranlagung</label><select id="e_joint"><option value="0">Einzel</option><option value="1">Zusammen (Splitting)</option></select></div>
+<div><label for="e_kist">Kirchensteuer</label><select id="e_kist"><option value="0">keine</option><option value="0.08">8 % (BY, BW)</option><option value="0.09">9 %</option></select></div>
+</div>
+<button class="go" data-run="est" disabled>Berechnen</button>
+<div id="est_out"></div>
+</section>
+
+<section>
+<h2>ELSTER-XML prüfen</h2>
+<p class="note">Schemaprüfung durch ERiC 44.3.6. Die inhaltliche Plausibilitätsprüfung folgt, sobald die Hersteller-ID für taxsoma erteilt ist.</p>
+<label for="x_art">Datenart</label>
+<select id="x_art"><option value="GrundsteuerBY_2">Grundsteuer Bayern (GrundsteuerBY_2)</option><option value="ESt_2025">Einkommensteuer 2025 (ESt_2025)</option></select>
+<label for="x_xml">XML</label><textarea id="x_xml" placeholder="&lt;?xml version=&quot;1.0&quot; …"></textarea>
+<button class="go" data-run="xml" disabled>Prüfen</button>
+<div id="xml_out"></div>
+</section>
+
+<footer>
+<p>Quellcode: <a href="https://github.com/gerontec/taxsoma">github.com/gerontec/taxsoma</a> (MIT). taxsoma ist kein Produkt der Finanzverwaltung; ELSTER ist eine Marke des Freistaats Bayern. Keine Steuerberatung.</p>
+<p><strong>Impressum:</strong> Georg Heiß, Kyreinweg 9, 83661 Lenggries, gh@heissa.de.<br>
+<strong>Datenschutz dieser Seite:</strong> Eingaben werden nur zur Beantwortung der jeweiligen Anfrage im Arbeitsspeicher verarbeitet und weder gespeichert noch weitergegeben. Der Webserver protokolliert technisch Zeitpunkt, aufgerufene Adresse und IP-Adresse; es werden keine Cookies und keine externen Dienste verwendet.</p>
+</footer>
+</main>
+<script>
+const ok = document.getElementById('ok');
+function setEnabled(on) { document.querySelectorAll('button.go').forEach(b => b.disabled = !on); }
+try { if (localStorage.getItem('taxsoma_consent') === '1') { ok.checked = true; } } catch (e) {}
+setEnabled(ok.checked);
+ok.addEventListener('change', () => { setEnabled(ok.checked); try { localStorage.setItem('taxsoma_consent', ok.checked ? '1' : '0'); } catch (e) {} });
+
+const eur = v => (typeof v === 'number') ? v.toLocaleString('de-DE', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' €' : v;
+const val = id => document.getElementById(id).value;
+function table(rows) { return '<table>' + rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('') + '</table>'; }
+async function post(url, body, type) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': type || 'application/json'}, body: type ? body : JSON.stringify(body)});
+  const j = await r.json().catch(() => ({detail: r.statusText}));
+  if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail));
+  return j;
+}
+function esc(s) { return String(s).replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c])); }
+const runs = {
+  async gst(out) {
+    const j = await post('/api/grundsteuer/by', {flaeche_grundstueck_m2: +val('g_flaeche'), anteil_zaehler: +val('g_z'), anteil_nenner: +val('g_n'),
+      wohnflaeche_m2: +val('g_wohn'), nutzflaeche_m2: +val('g_nutz'), hebesatz_prozent: val('g_hebe') === '' ? null : +val('g_hebe')});
+    out.innerHTML = table([['Anteil Grund und Boden', j.flaeche_grund_m2 + ' m²'], ['Äquivalenzbetrag Grund', eur(j.aequivalenzbetrag_grund)],
+      ['Äquivalenzbetrag Wohnfläche', eur(j.aequivalenzbetrag_wohnen)], ['Äquivalenzbetrag Nutzfläche', eur(j.aequivalenzbetrag_nutzung)],
+      ['Grundsteuermessbetrag', eur(j.grundsteuermessbetrag)], ['Grundsteuer pro Jahr', j.grundsteuer_jahr === undefined ? '–' : '<strong>' + eur(j.grundsteuer_jahr) + '</strong>']])
+      + j.warnungen.map(w => `<p class="note">${esc(w)}</p>`).join('');
+  },
+  async est(out) {
+    const j = await post('/api/tax/income', {year: +val('e_year'), zve: +val('e_zve'), joint: val('e_joint') === '1', church_rate: +val('e_kist')});
+    out.innerHTML = table(Object.entries(j).map(([k, v]) => [esc(k), typeof v === 'number' ? eur(v) : esc(v)]));
+  },
+  async xml(out) {
+    const j = await post('/api/eric/check?datenart=' + encodeURIComponent(val('x_art')), val('x_xml'), 'application/xml');
+    out.innerHTML = `<p><strong class="${j.ok ? '' : 'err'}">${j.ok ? 'Schema in Ordnung' : 'Fehler (rc ' + j.rc + ')'}</strong></p>` + (j.result ? `<pre>${esc(j.result)}</pre>` : '');
+  },
+};
+document.querySelectorAll('button.go').forEach(b => b.addEventListener('click', async () => {
+  const out = document.getElementById(b.dataset.run + '_out');
+  out.innerHTML = '<p class="note">…</p>';
+  try { await runs[b.dataset.run](out); } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}));
+</script>
+</body>
+</html>
