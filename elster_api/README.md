@@ -13,6 +13,7 @@ XML envelope layout was taken over from `erica/worker/elster_xml`.
 | `est_xml.py` | ELSTER E10 XML from the form values; field numbers, paths, order and formats from ERiC's `ericfelder.db3` |
 | `eric_lib.py` | ctypes binding for ERiC (Linux `.so` or Windows `.dll`, the latter through Wine) |
 | `otto_lib.py` | ctypes binding for Otto (`libotto.so`): upload of large attachments to OTTER (object id for `Anhang/DateiReferenzId`, e.g. Belegnachreichung) and download by object id |
+| `belegnachreichung.py` | send receipts later (ElsterNachricht, Datenart Belegnachreichung v24; PDF only, max 20, inline base64; checked by ERiC first, `--check-only`) |
 | `elster_api.py` | REST endpoints |
 
 ## Run
