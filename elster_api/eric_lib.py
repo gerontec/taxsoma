@@ -31,6 +31,25 @@ WINDOWS = os.name == "nt"
 HERSTELLER_ID = os.environ.get("ERIC_HERSTELLER_ID", "74931")
 
 
+def client_version():
+    """TransferHeader VersionClient (max 42 characters): "taxsoma <git commit>", "+" = local
+    changes. $TAXSOMA_VERSION wins (deployments without git, e.g. the server)."""
+    if os.environ.get("TAXSOMA_VERSION"):
+        return f"taxsoma {os.environ['TAXSOMA_VERSION']}"[:42]
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        sha = subprocess.run(["git", "-C", here, "rev-parse", "--short", "HEAD"], capture_output=True,
+                             text=True, timeout=5).stdout.strip()
+        dirty = subprocess.run(["git", "-C", here, "status", "--porcelain", "--untracked-files=no", "."],
+                               capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        sha, dirty = "", ""
+    return f"taxsoma {sha}{'+' if dirty else ''}".strip()[:42] if sha else "taxsoma"
+
+
+VERSION_CLIENT = client_version()
+
+
 class CryptParams(ctypes.Structure):
     # eric_verschluesselungs_parameter_t (eric_types.h); version must be 3 in ERiC 44
     _fields_ = [("version", ctypes.c_uint32),
@@ -152,12 +171,13 @@ class Eric:
 
     def create_th(self, xml, datenart="ESt", verfahren="ElsterErklaerung", vorgang="send-Auth",
                   testmerker="700000004", hersteller_id=None,
-                  daten_lieferant="Softwaretester ERiC", version_client="1"):
+                  daten_lieferant="Softwaretester ERiC", version_client=None):
         """Let ERiC wrap <DatenTeil> with a <TransferHeader> (returns the full XML).
 
         testmerker None (or "") = real transfer without test marker.
         """
         hersteller_id = hersteller_id or HERSTELLER_ID
+        version_client = version_client or VERSION_CLIENT
         enc = [v.encode() if v else None for v in (xml, verfahren, datenart, vorgang, testmerker,
                                                    hersteller_id, daten_lieferant, version_client)]
         return self._call_buf(self.lib.EricCreateTH, *enc, None)
