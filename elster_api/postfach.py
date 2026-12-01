@@ -3,13 +3,19 @@
 
   ERIC_HERSTELLER_ID=<id> python3 postfach.py --cert <file.pfx> [--out DIR] [--max N]
                                              [--von YYYY-MM-DD] [--alle-pakete] [--check-only]
+  ERIC_HERSTELLER_ID=<id> python3 postfach.py --cert <file.pfx> --archiv ~/steuer/archiv --batch
 
 Flow (read only, nothing is confirmed as fetched, PostfachBestaetigung is never sent):
   1. PostfachStatus  -> which kinds of data (Datenart) the mailbox holds and how many
   2. PostfachAnfrage -> the list of provisions (Bereitstellungen) per Datenart
   3. for the newest provision of every Datenart (all with --alle-pakete) the data package
-     and attachments are downloaded from OTTER (Otto) and decrypted with the certificate
-     (EricDekodiereDaten)
+     and attachments are downloaded from OTTER (Otto); OTTO delivers them plain (PDF, XML,
+     fixed-width text), CMS encrypted data would be decrypted (EricDekodiereDaten)
+
+Archive mode (--archiv): ELSTER keeps provisions only until "verfuegbarbis" (e.g. 180 days for
+USt-Bescheiddaten), the taxpayer must keep them for years. Every provision is stored for good in
+<archiv>/<year>/<Datenart>_<id>_*.{pdf,xml,txt} with <Datenart>_<id>.meta.json and an index.json;
+ids already archived are not fetched again, so it can run from a timer.
 
 The certificate password (ERiC calls it PIN) comes from the pass store (cert_pin.py); only
 when it is missing it is asked once, checked locally and saved there. Everything is written to --out (default ~/steuer/postfach/<time>)
@@ -18,9 +24,11 @@ with mode 600. --check-only builds and checks the requests locally without sendi
 import argparse
 import base64
 import datetime as dt
+import json
 import os
 import re
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 import cert_pin
@@ -68,11 +76,7 @@ class Mailbox:
         self.otto = None
 
     def save(self, name, data):
-        path = os.path.join(self.out, name)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(data if isinstance(data, bytes) else data.encode("utf-8"))
-        return path
+        return save_file(os.path.join(self.out, name), data)
 
     def send(self, datenart, inner, tag):
         rc, full = self.eric.create_th(request_body(inner), datenart=datenart,
@@ -132,20 +136,35 @@ class Mailbox:
         return self.otto.download(ref, size, self.cert, self.pin)
 
     def decrypt(self, raw):
-        """Packages are CMS encrypted for the certificate; try raw bytes as base64 and as is."""
-        candidates = [base64.b64encode(raw)]
-        if re.fullmatch(rb"[A-Za-z0-9+/=\s]+", raw.strip() or b"-"):
-            candidates.insert(0, b"".join(raw.split()))
+        """Return the plain package. OTTO usually delivers plain data (PDF, XML, text); only CMS
+        encrypted data (DER 0x30 0x80/0x82 or base64 "MI...") is decrypted with the certificate."""
+        head = raw.lstrip()[:4]
+        der = raw[:1] == b"\x30" and raw[1:2] in (b"\x80", b"\x82", b"\x83")
+        if not (der or head.startswith(b"MI")):
+            return raw
+        candidates = [base64.b64encode(raw)] if der else [b"".join(raw.split())]
         for c in candidates:
             rc, out = self.eric.decode(c, self.cert, self.pin)
             if rc == 0:
                 return out
         return None
 
-    def download(self, kind, item):
-        tag = f"3_{safe(kind)}_{safe(item['id'])}"
-        files = []
-        parts = []
+    @staticmethod
+    def extension(plain):
+        if plain[:4] == b"%PDF":
+            return ".pdf"
+        if plain.lstrip()[:1] == b"<":
+            return ".xml"
+        if plain[:2] == b"PK":
+            return ".zip"
+        return ".txt"
+
+    def download(self, kind, item, target=None, prefix=None):
+        """Fetch package + attachments; returns the written paths. target/prefix default to the
+        work directory and "3_<kind>_<id>"."""
+        target = target or self.out
+        prefix = prefix or f"3_{safe(kind)}_{safe(item['id'])}"
+        files, parts = [], []
         if item["paket"] and item["paket"][0]:
             parts.append(("paket", item["paket"][0], item["paket"][1]))
         parts += [(name or f"anhang{i}", ref, size) for i, (name, ref, size) in enumerate(item["anhaenge"]) if ref]
@@ -153,13 +172,65 @@ class Mailbox:
             raw = self.fetch(ref, size)
             plain = self.decrypt(raw)
             if plain is None:
-                files.append(self.save(f"{tag}_{safe(name)}.enc", raw) + "  (not decrypted)")
+                files.append(save_file(os.path.join(target, f"{prefix}_{safe(name)}.enc"), raw))
                 continue
-            ext = ".xml" if plain.lstrip()[:1] == b"<" else ".pdf" if plain[:4] == b"%PDF" else ""
-            if not name.lower().endswith(ext):
-                name += ext
-            files.append(self.save(f"{tag}_{safe(name)}", plain))
+            ext = self.extension(plain)
+            base, own = os.path.splitext(name)
+            name = name if own.lower() == ext else base + ext if own else name + ext
+            files.append(save_file(os.path.join(target, f"{prefix}_{safe(name)}"), plain))
         return files
+
+
+def save_file(path, data):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data if isinstance(data, bytes) else data.encode("utf-8"))
+    return path
+
+
+def item_year(item):
+    m = item["meta"]
+    for key in ("veranlagungsjahr", "veranlagungszeitraum"):
+        if re.fullmatch(r"\d{4}", m.get(key) or ""):
+            return m[key]
+    for key in ("bescheiddatum", "erstelldatum"):
+        if re.match(r"\d{4}", m.get(key) or ""):
+            return m[key][:4]
+    return "ohne_jahr"
+
+
+def archive(box, found, root):
+    """Keep every provision for good: <root>/<year>/<kind>_<id>_*.{pdf,xml,txt} + .meta.json,
+    index.json maps Bereitstellung id -> files. Ids already in the index are not fetched again."""
+    index_path = os.path.join(root, "index.json")
+    index = {}
+    if os.path.exists(index_path):
+        with open(index_path, encoding="utf-8") as f:
+            index = json.load(f)
+    new = errors = 0
+    for kind, items in found.items():
+        for it in items:
+            if it["id"] in index:
+                continue
+            year_dir = os.path.join(root, item_year(it))
+            os.makedirs(year_dir, mode=0o700, exist_ok=True)
+            prefix = f"{safe(kind)}_{safe(it['id'])}"
+            try:
+                files = box.download(kind, it, year_dir, prefix)
+            except Exception as e:  # keep the others, retry next run
+                errors += 1
+                print(f"   {kind} {it['id']}: {e}")
+                continue
+            meta = {"datenart": kind, "id": it["id"], "groesse": it["groesse"], "meta": it["meta"],
+                    "archiviert": dt.datetime.now().isoformat(timespec="seconds"),
+                    "dateien": [os.path.relpath(f, root) for f in files]}
+            save_file(os.path.join(year_dir, prefix + ".meta.json"), json.dumps(meta, ensure_ascii=False, indent=1))
+            index[it["id"]] = meta
+            new += 1
+            print(f"   neu archiviert: {kind} {item_year(it)} -> " + ", ".join(meta["dateien"]))
+    if new:
+        save_file(index_path, json.dumps(index, ensure_ascii=False, indent=1))
+    return new, errors
 
 
 def main():
@@ -170,18 +241,24 @@ def main():
     ap.add_argument("--von", help="only provisions from this date (YYYY-MM-DD)")
     ap.add_argument("--alle-pakete", action="store_true", help="download every provision, not only the newest")
     ap.add_argument("--check-only", action="store_true", help="local ERiC check only, nothing is sent")
+    ap.add_argument("--archiv", help="archive mode: keep every provision in this directory (e.g. ~/steuer/archiv),"
+                                     " fetch only new ones; request/answer XMLs go to a temporary directory")
+    ap.add_argument("--batch", action="store_true", help="never prompt (password must be in pass)")
     args = ap.parse_args()
+    if args.von:
+        args.von = args.von.replace("-", "")   # ELSTER date format JJJJMMTT
 
     if not os.environ.get("ERIC_HERSTELLER_ID"):
         sys.exit("ERIC_HERSTELLER_ID is required")
     cert = os.path.expanduser(args.cert)
     if not os.path.exists(cert):
         sys.exit(f"certificate not found: {cert}")
-    out = os.path.expanduser(args.out or os.path.join(
+    work = tempfile.TemporaryDirectory(prefix="taxsoma-postfach-") if args.archiv else None
+    out = work.name if work else os.path.expanduser(args.out or os.path.join(
         "~/steuer/postfach", dt.datetime.now().strftime("%Y%m%d_%H%M%S")))
     os.makedirs(out, mode=0o700, exist_ok=True)
     eric = eric_lib.Eric(os.path.expanduser(os.environ.get("ERIC_HOME", "~/eric")))
-    pin = "" if args.check_only else cert_pin.get(eric, cert)
+    pin = "" if args.check_only else cert_pin.get(eric, cert, interactive=not args.batch)
     box = Mailbox(eric, cert, pin, out, args.check_only)
 
     kinds = box.status(args.von)
@@ -194,6 +271,12 @@ def main():
     if not wanted:
         return
     found = box.query(wanted, args.von, args.max)
+    if args.archiv:
+        root = os.path.expanduser(args.archiv)
+        os.makedirs(root, mode=0o700, exist_ok=True)
+        new, errors = archive(box, found, root)
+        print(f"{new} neu archiviert, {errors} Fehler, Archiv {root}")
+        sys.exit(1 if errors else 0)
     for kind, items in found.items():
         print(f"\n{kind}: {len(items)} Bereitstellung(en)")
         for it in items:

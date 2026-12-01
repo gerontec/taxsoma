@@ -38,12 +38,16 @@ def _save(cert, pin):
     return r.returncode == 0
 
 
-def get(eric, cert, save=True):
-    """Return the checked password for cert; exits on a wrong or empty password."""
+def get(eric, cert, save=True, interactive=True):
+    """Return the checked password for cert; exits on a wrong or empty password.
+
+    interactive=False (timers, batch jobs): never prompt, exit if no stored password exists."""
     pin = os.environ.get("ERIC_CERT_PIN")
     source = "ERIC_CERT_PIN"
     if not pin:
         pin, source = _load(cert), f"pass {entry(cert)}"
+    if not pin and not interactive:
+        sys.exit(f"no stored certificate password (pass {entry(cert)}); run once interactively")
     if not pin:
         try:
             pin = getpass.getpass(f"Passwort der Zertifikatsdatei {os.path.basename(cert)}: ")
