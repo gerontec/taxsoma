@@ -22,6 +22,7 @@ import threading
 ERIC_OK = 0
 ERIC_VALIDIERE = 1 << 1
 ERIC_SENDE = 1 << 2
+ERIC_DRUCKE = 1 << 5
 ERIC_PRUEFE_HINWEISE = 1 << 7
 
 WINDOWS = os.name == "nt"
@@ -35,6 +36,14 @@ class CryptParams(ctypes.Structure):
     _fields_ = [("version", ctypes.c_uint32),
                 ("zertifikatHandle", ctypes.c_uint32),
                 ("pin", ctypes.c_char_p)]
+
+
+class DruckParams(ctypes.Structure):
+    """eric_druck_parameter_t (version 4): PDF print of the declaration / transfer protocol."""
+    _fields_ = [("version", ctypes.c_uint32), ("vorschau", ctypes.c_uint32),
+                ("duplexDruck", ctypes.c_uint32), ("pdfName", ctypes.c_char_p),
+                ("fussText", ctypes.c_char_p), ("pdfCallback", ctypes.c_void_p),
+                ("pdfCallbackBenutzerdaten", ctypes.c_void_p)]
 
 
 def find_library(eric_dir):
@@ -76,7 +85,7 @@ class Eric:
         lib.EricRueckgabepufferFreigeben.argtypes = [vp]
         lib.EricHoleFehlerText.argtypes = [i, vp]
         lib.EricVersion.argtypes = [vp]
-        lib.EricBearbeiteVorgang.argtypes = [cp, cp, u32, vp,
+        lib.EricBearbeiteVorgang.argtypes = [cp, cp, u32, ctypes.POINTER(DruckParams),
                                              ctypes.POINTER(CryptParams), vp, vp]
         lib.EricGetHandleToCertificate.argtypes = [ctypes.POINTER(u32),
                                                    ctypes.POINTER(u32), cp]
@@ -87,6 +96,12 @@ class Eric:
         lib.EricHoleFinanzaemter.argtypes = [cp, vp]
         lib.EricCheckXML.argtypes = [cp, cp, vp]
         lib.EricGetAuswahlListen.argtypes = [cp, cp, vp]
+        lib.EricDekodiereDaten.argtypes = [u32, cp, cp, vp]
+        lib.EricHoleZertifikatEigenschaften.argtypes = [u32, cp, vp]
+        lib.EricRueckgabepufferLaenge.argtypes = [vp]
+        lib.EricRueckgabepufferLaenge.restype = ctypes.c_uint32
+        # same function with a raw pointer result, for binary buffer contents
+        self._inhalt_raw = ctypes.CFUNCTYPE(vp, vp)(("EricRueckgabepufferInhalt", lib))
         log_dir = log_dir or os.environ.get("ERIC_LOG_DIR") or os.path.join(
             os.path.expanduser("~"), ".cache", "eric")
         os.makedirs(log_dir, exist_ok=True)
@@ -170,8 +185,56 @@ class Eric:
         """Schema check only (no transfer header / manufacturer id check)."""
         return self._call_buf(self.lib.EricCheckXML, xml.encode("utf-8"), datenart.encode())
 
-    def process(self, xml, datenart, send=False, cert=None, pin=None):
-        flags = ERIC_VALIDIERE | ERIC_PRUEFE_HINWEISE | (ERIC_SENDE if send else 0)
+    def check_pin(self, cert, pin):
+        """Open the certificate with the password locally (EricHoleZertifikatEigenschaften).
+
+        Returns (rc, xml with the certificate properties or error text); nothing is sent."""
+        with self.lock:
+            handle, pin_support = ctypes.c_uint32(0), ctypes.c_uint32(0)
+            rc = self.lib.EricGetHandleToCertificate(ctypes.byref(handle), ctypes.byref(pin_support),
+                                                     cert.encode())
+            if rc != ERIC_OK:
+                return rc, self.error_text(rc)
+            b = self._buf()
+            try:
+                rc = self.lib.EricHoleZertifikatEigenschaften(handle.value, pin.encode(), b)
+                return rc, self._text(b) if rc == ERIC_OK else self.error_text(rc)
+            finally:
+                self.lib.EricCloseHandleToCertificate(handle.value)
+                self._free(b)
+
+    def decode(self, b64, cert, pin):
+        """Decrypt data ELSTER encrypted for the certificate (EricDekodiereDaten, base64 input).
+
+        Returns (rc, bytes) on success, (rc, error text) otherwise."""
+        with self.lock:
+            handle, pin_support = ctypes.c_uint32(0), ctypes.c_uint32(0)
+            rc = self.lib.EricGetHandleToCertificate(ctypes.byref(handle), ctypes.byref(pin_support),
+                                                     cert.encode())
+            if rc != ERIC_OK:
+                return rc, self.error_text(rc)
+            b = self._buf()
+            try:
+                rc = self.lib.EricDekodiereDaten(handle.value, pin.encode(),
+                                                 b64 if isinstance(b64, bytes) else b64.encode(), b)
+                if rc != ERIC_OK:
+                    return rc, self._text(b) or self.error_text(rc)
+                n = self.lib.EricRueckgabepufferLaenge(b)
+                return rc, ctypes.string_at(self._inhalt_raw(b), n) if n else b""
+            finally:
+                self.lib.EricCloseHandleToCertificate(handle.value)
+                self._free(b)
+
+    def process(self, xml, datenart, send=False, cert=None, pin=None, pdf=None):
+        """Validate (and send). pdf = path: ERiC also prints the declaration with the
+        transfer protocol to this PDF (a preview PDF when not sending)."""
+        # ERiC rejects ERIC_PRUEFE_HINWEISE together with ERIC_SENDE ("Kombination von
+        # Bearbeitungsflags ist nicht erlaubt"): hints are only checked without sending
+        flags = ERIC_VALIDIERE | (ERIC_SENDE if send else ERIC_PRUEFE_HINWEISE)
+        druck = None
+        if pdf:
+            flags |= ERIC_DRUCKE
+            druck = DruckParams(4, 0 if send else 1, 0, pdf.encode(), None, None, None)
         with self.lock:
             ret, srv = self._buf(), self._buf()
             handle = ctypes.c_uint32(0)
@@ -186,7 +249,8 @@ class Eric:
                     crypt = CryptParams(int(os.environ.get("ERIC_CRYPT_VER", "3")),
                                         handle.value, pin.encode())
                 rc = self.lib.EricBearbeiteVorgang(
-                    xml.encode("utf-8"), datenart.encode(), flags, None,
+                    xml.encode("utf-8"), datenart.encode(), flags,
+                    ctypes.byref(druck) if druck else None,
                     ctypes.byref(crypt) if crypt else None, ret, srv)
                 out = self._text(ret)
                 if rc != ERIC_OK and not out:
