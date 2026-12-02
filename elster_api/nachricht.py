@@ -7,7 +7,11 @@ step. v22 is therefore used. v22 differs from v23: no <Bundesfinanzamtsnummer>, 
 an address. Switch VERSION once a newer ERiC releases v23 for real cases.
 
   ERIC_HERSTELLER_ID=<id> python3 nachricht.py --est-json ~/steuer/est2025.json --cert <file.pfx>
-          --betreff "..." --text-file brief.txt [--check-only] [--out DIR]
+          --betreff "..." --text-file brief.txt [--anhang datei.pdf[=Bezeichnung] ...]
+          [--email adresse] [--check-only] [--out DIR]
+
+--anhang (repeatable) adds PDF attachments as <Anhaenge> (anhaenge/simple v3, inline base64;
+the schema allows them for SonstigeNachrichten v22, minOccurs 0). --email goes to <Rueckmeldung>.
 
 Taxpayer, spouse, tax number and tax office come from general/* of the est JSON (tax_number,
 tax_office_land, tax_office_bufa, person_a/person_b, address). The message is checked by ERiC
@@ -16,6 +20,7 @@ and the PDF printed by ERiC are written to --out (default ~/steuer/nachrichten, 
 Password: cert_pin (pass store).
 """
 import argparse
+import base64
 import datetime as dt
 import json
 import os
@@ -30,6 +35,7 @@ ELSTER_NS = "http://www.elster.de/elsterxml/schema/v11"
 V = "22"
 NS = f"http://finkonsens.de/elster/elsternachricht/sonstigenachrichten/v{V}"
 DATENART, VERSION = "SonstigeNachrichten", f"SonstigeNachrichten_{V}"
+NS_ANH = "http://finkonsens.de/elster/anhaenge/simple/v3"
 
 
 def el(tag, value):
@@ -51,7 +57,30 @@ def person(tag, p, addr):
             + a + f"</{tag}>")
 
 
-def build(eric, est, betreff, text):
+def anhaenge(files, email=None):
+    """<Anhaenge> block like belegnachreichung.py: Rueckmeldung + one <Anhang> per PDF (inline base64)."""
+    if not files:
+        return ""
+    parts = []
+    for path, bez in files:
+        with open(path, "rb") as f:
+            data = base64.b64encode(f.read()).decode()
+        parts.append("<Anhang>" + el("Dateibezeichnung", bez) + el("Dateityp", "application/pdf")
+                     + el("Dateiinhalt", data) + "</Anhang>")
+    return (f'<Anhaenge xmlns="{NS_ANH}" version="3"><Rueckmeldung>'
+            + el("RueckmeldungGewuenscht", "true") + el("EmailRueckmeldung", email)
+            + "</Rueckmeldung>" + "".join(parts) + "</Anhaenge>")
+
+
+def parse_anhang(spec):
+    path, _, bez = spec.partition("=")
+    path = os.path.expanduser(path)
+    if not path.lower().endswith(".pdf") or not os.path.isfile(path):
+        sys.exit(f"--anhang: PDF not found: {path}")
+    return path, (bez or os.path.splitext(os.path.basename(path))[0])[:50]  # Dateibezeichnung max 50
+
+
+def build(eric, est, betreff, text, files=(), email=None):
     g = est["general"]
     rc, stnr = eric.make_elster_stnr(g["tax_number"], g["tax_office_land"], g["tax_office_bufa"])
     if rc != 0:
@@ -61,7 +90,8 @@ def build(eric, est, betreff, text):
             + person("Steuerpflichtiger", g["person_a"], g.get("address"))
             + (person("Ehegatte", g["person_b"], g.get("address") if int(V) < 23 else None)
                if g.get("person_b") else "")
-            + "<Inhalt>" + el("Betreff", betreff) + el("Text", text) + "</Inhalt></Nachricht>")
+            + "<Inhalt>" + el("Betreff", betreff) + el("Text", text) + "</Inhalt></Nachricht>"
+            + anhaenge(files, email))
     return (f'<Elster xmlns="{ELSTER_NS}"><DatenTeil><Nutzdatenblock>'
             f'<NutzdatenHeader version="11"><NutzdatenTicket>1</NutzdatenTicket>'
             f'<Empfaenger id="F">{g["tax_office_bufa"]}</Empfaenger></NutzdatenHeader>'
@@ -74,9 +104,13 @@ def main():
     ap.add_argument("--cert", required=True)
     ap.add_argument("--betreff", required=True, help="subject, max 99 characters")
     ap.add_argument("--text-file", required=True, help="UTF-8 text, max 15000 characters")
+    ap.add_argument("--anhang", action="append", default=[], help="PDF[=Bezeichnung], repeatable")
+    ap.add_argument("--email", help="e-mail for the Rueckmeldung of the attachment receipt")
     ap.add_argument("--check-only", action="store_true")
     ap.add_argument("--out", default="~/steuer/nachrichten")
     args = ap.parse_args()
+    if args.anhang and not args.email:
+        sys.exit("--anhang needs --email (Rueckmeldung with e-mail is mandatory for attachments)")
     if not os.environ.get("ERIC_HERSTELLER_ID"):
         sys.exit("ERIC_HERSTELLER_ID is required")
     with open(os.path.expanduser(args.est_json), encoding="utf-8") as f:
@@ -88,7 +122,7 @@ def main():
 
     eric = eric_lib.Eric(os.path.expanduser(os.environ.get("ERIC_HOME", "~/eric")))
     cert = os.path.expanduser(args.cert)
-    rc, full = eric.create_th(build(eric, est, args.betreff, text), datenart=DATENART,
+    rc, full = eric.create_th(build(eric, est, args.betreff, text, [parse_anhang(a) for a in args.anhang], args.email), datenart=DATENART,
                               verfahren="ElsterNachricht", testmerker=None,
                               daten_lieferant=" ".join(filter(None, (nice(est["general"]["person_a"].get("first_name")),
                                                                      nice(est["general"]["person_a"].get("name"))))))
