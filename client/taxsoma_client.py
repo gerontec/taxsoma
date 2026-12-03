@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.1.1"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -128,23 +128,35 @@ class Settings:
                     self.data = {k: v for k, v in json.load(f).items() if k in self.KEYS}
             except (OSError, ValueError):
                 self.data = {}
-        self.data.setdefault("out_dir", os.path.join(os.path.expanduser("~"), "taxsoma-daten"))
-        self.data.setdefault("eric_dir", self.default_eric())
+        # only values the user chose are stored; defaults are computed on every start, so a new
+        # taxsoma version unpacked elsewhere uses its own ERiC. A stored ERiC path inside another
+        # taxsoma package (…/_internal/eric, written by 0.1.0) or one that no longer exists is dropped.
+        e = self.data.get("eric_dir")
+        if e and (not self._valid_eric(e) or
+                  (os.path.basename(os.path.dirname(os.path.normpath(e))) == "_internal"
+                   and os.path.normcase(os.path.normpath(e)) != os.path.normcase(os.path.join(BASE, "eric")))):
+            self.data.pop("eric_dir", None)
+        self.defaults = {"out_dir": os.path.join(os.path.expanduser("~"), "taxsoma-daten"),
+                         "eric_dir": self.default_eric()}
 
     @staticmethod
-    def default_eric():
+    def _valid_eric(d):
+        try:
+            eric_lib.find_library(d)
+            return True
+        except (FileNotFoundError, OSError):
+            return False
+
+    @classmethod
+    def default_eric(cls):
         for cand in (os.path.join(BASE, "eric"), os.environ.get("ERIC_HOME"),
                      os.path.join(os.path.expanduser("~"), "eric")):
-            if cand and os.path.isdir(cand):
-                try:
-                    eric_lib.find_library(cand)
-                    return cand
-                except FileNotFoundError:
-                    pass
+            if cand and os.path.isdir(cand) and cls._valid_eric(cand):
+                return cand
         return ""
 
     def get(self, k):
-        return self.data.get(k) or ""
+        return self.data.get(k) or self.defaults.get(k) or ""
 
     def set(self, k, v):
         if k not in self.KEYS:
