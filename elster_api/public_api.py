@@ -7,6 +7,7 @@ No personal data is stored: requests are processed in memory and discarded; ERiC
 file goes to ERIC_LOG_DIR (a tmpfs on the server) and is deleted after every request.
 Endpoints:
   GET  /                         web page (notices per § 5 ERiC licence, forms)
+  GET  /docs                     Swagger UI (self-hosted, static/swagger), /openapi.json
   GET  /api/health
   POST /api/tax/income           § 32a tariff, Soli, church tax
   POST /api/est/calc             whole joint return from estYYYY.json content (not stored)
@@ -35,8 +36,49 @@ RATE = int(os.environ.get("TAXSOMA_RATE", "30"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATENARTEN = {"GrundsteuerBY_2", "ESt_2025"}
 
-app = FastAPI(title="taxsoma", version="0.1",
-              description="Prüfen und Rechnen, ohne Übermittlung an die Finanzverwaltung.")
+DESCRIPTION = """Offene Schnittstelle von **taxsoma** (MIT, [github.com/gerontec/taxsoma](https://github.com/gerontec/taxsoma)):
+Steuer **prüfen und rechnen**, ohne Übermittlung an die Finanzverwaltung. Eingaben werden nur für die
+Anfrage im Arbeitsspeicher verarbeitet und nicht gespeichert. Grenze: 30 Anfragen pro Minute und Client,
+höchstens 2 MB pro Anfrage.
+
+**Senden** an ELSTER gibt es hier bewusst nicht: Zertifikat und Kennwort gehören auf den eigenen Rechner.
+Dafür gibt es den taxsoma-Desktop-Client (Windows, Linux, macOS), der lokal signiert und sendet. Er hat
+auch eine Schnittstelle für KI-Agenten (MCP, `taxsoma --mcp`): Der Agent prüft, rechnet und bereitet vor,
+gesendet wird erst nach Bestätigung durch den Menschen.
+
+Keine Steuerberatung. ELSTER ist eine Marke des Freistaats Bayern; taxsoma ist kein Produkt der Finanzverwaltung."""
+
+TAGS = [
+    {"name": "Einkommensteuer", "description": "Tarif nach § 32a EStG, Solidaritätszuschlag, Kirchensteuer, ganze Veranlagung."},
+    {"name": "Grundsteuer Bayern", "description": "Flächenmodell nach BayGrStG und Erklärung E88 als ELSTER-XML (mit Testmerker)."},
+    {"name": "ELSTER-Prüfung", "description": "Prüfung von ELSTER-XML mit ERiC, der Bibliothek der Finanzverwaltung."},
+    {"name": "Betrieb", "description": "Zustand des Dienstes."},
+]
+
+app = FastAPI(title="taxsoma", version="0.1", description=DESCRIPTION, openapi_tags=TAGS,
+              docs_url=None, redoc_url=None,
+              license_info={"name": "MIT", "url": "https://github.com/gerontec/taxsoma/blob/elster-api/LICENSE"})
+
+# Swagger UI is served from this host (static/swagger), no CDN: visitors' browsers contact no third party
+SWAGGER_DIR = os.path.join(HERE, "static", "swagger")
+SWAGGER_FILES = {"swagger-ui-bundle.js": "application/javascript", "swagger-ui.css": "text/css",
+                 "LICENSE-swagger-ui.txt": "text/plain; charset=utf-8"}
+
+
+@app.get("/docs", include_in_schema=False)
+def swagger_ui():
+    from fastapi.openapi.docs import get_swagger_ui_html
+    return get_swagger_ui_html(openapi_url=app.openapi_url, title="taxsoma API",
+                               swagger_js_url="/swagger/swagger-ui-bundle.js",
+                               swagger_css_url="/swagger/swagger-ui.css", swagger_favicon_url="data:,")
+
+
+@app.get("/swagger/{name}", include_in_schema=False)
+def swagger_file(name: str):
+    if name not in SWAGGER_FILES or not os.path.exists(os.path.join(SWAGGER_DIR, name)):
+        raise HTTPException(404)
+    return FileResponse(os.path.join(SWAGGER_DIR, name), media_type=SWAGGER_FILES[name],
+                        headers={"Cache-Control": "public, max-age=86400"})
 
 _hits = defaultdict(deque)
 _hits_lock = threading.Lock()
@@ -81,18 +123,18 @@ def _clean_logs():
             pass
 
 
-@app.get("/")
+@app.get("/", include_in_schema=False)
 def index():
     return FileResponse(os.path.join(HERE, "static", "index.html"))
 
 
-@app.get("/datenschutz-steuerverwaltung.txt")
+@app.get("/datenschutz-steuerverwaltung.txt", include_in_schema=False)
 def notice_tax_admin():
     return FileResponse(os.path.join(HERE, "static", "datenschutz-steuerverwaltung.txt"),
                         media_type="text/plain; charset=utf-8")
 
 
-@app.get("/api/health")
+@app.get("/api/health", tags=["Betrieb"])
 def health():
     version = None
     if _eric is not None:
@@ -104,12 +146,12 @@ def health():
 
 class IncomeReq(BaseModel):
     year: int = 2025
-    zve: float = Field(..., ge=0, description="zu versteuerndes Einkommen in Euro")
+    zve: float = Field(..., ge=0, description="zu versteuerndes Einkommen in Euro", examples=[60000])
     joint: bool = False
     church_rate: float = Field(0.0, description="0, 0.08 (BY/BW) oder 0.09")
 
 
-@app.post("/api/tax/income")
+@app.post("/api/tax/income", tags=["Einkommensteuer"], summary="Einkommensteuer für ein zu versteuerndes Einkommen")
 def tax_income(r: IncomeReq):
     try:
         return tax_calc.summary(r.zve, r.year, r.joint, r.church_rate)
@@ -117,7 +159,7 @@ def tax_income(r: IncomeReq):
         raise HTTPException(400, str(e))
 
 
-@app.post("/api/est/calc")
+@app.post("/api/est/calc", tags=["Einkommensteuer"], summary="Ganze Veranlagung aus einer estYYYY.json")
 def est_full(data: dict = Body(..., description="Inhalt einer estYYYY.json (year, general, forms)")):
     year = data.get("year")
     if year not in est_calc.PARAMS:
@@ -139,7 +181,7 @@ class GrundsteuerReq(BaseModel):
     hebesatz_prozent: float | None = Field(None, ge=0, le=2000)
 
 
-@app.post("/api/grundsteuer/by")
+@app.post("/api/grundsteuer/by", tags=["Grundsteuer Bayern"], summary="Grundsteuer einer Einheit berechnen")
 def grundsteuer(r: GrundsteuerReq):
     try:
         return grundsteuer_by.messbetrag(r.flaeche_grundstueck_m2, (r.anteil_zaehler, r.anteil_nenner),
@@ -148,7 +190,7 @@ def grundsteuer(r: GrundsteuerReq):
         raise HTTPException(400, str(e))
 
 
-@app.post("/api/grundsteuer/by/xml")
+@app.post("/api/grundsteuer/by/xml", tags=["Grundsteuer Bayern"], summary="Erklärung E88 als ELSTER-XML erzeugen und prüfen")
 def grundsteuer_xml(data: dict = Body(..., description="Format wie gst_by_xml.py: land, bufa, "
                                       "feststellung, zeitraum, gemeinde, flurstuecke, persons, "
                                       "sender, units"),
@@ -166,7 +208,7 @@ def grundsteuer_xml(data: dict = Body(..., description="Format wie gst_by_xml.py
     return {"check": res, "xml": full, "hinweis": "Testmerker gesetzt; nichts wurde übermittelt."}
 
 
-@app.post("/api/eric/check")
+@app.post("/api/eric/check", tags=["ELSTER-Prüfung"], summary="ELSTER-XML mit ERiC prüfen")
 def eric_check(xml: str = Body(..., media_type="application/xml"),
                datenart: str = Query("GrundsteuerBY_2", description=", ".join(sorted(DATENARTEN)))):
     if datenart not in DATENARTEN:
