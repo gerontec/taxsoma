@@ -1,0 +1,45 @@
+# Build the Windows package of the taxsoma desktop client (run on Windows, PowerShell).
+#
+#   $env:ERIC_DIR = "C:\path\to\ERiC-Windows-x86_64"     # unpacked ERiC for Windows (dll + plugins)
+#   $env:ERIC_HERSTELLER_ID = "<id>"                      # optional: without it the package only checks
+#   powershell -ExecutionPolicy Bypass -File build_windows.ps1 [-Python C:\...\python.exe]
+#
+# Result: dist\taxsoma\taxsoma.exe (folder with Python runtime, pywebview, ERiC, UI).
+# The target computer needs no Python; the window uses Edge WebView2 (part of Windows 10/11).
+# ERiC may only be passed on together with the product (ERiC licence), never on its own.
+param([string]$Python = "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe")
+$ErrorActionPreference = "Stop"
+$client = Split-Path -Parent $PSScriptRoot
+$api = Join-Path (Split-Path -Parent $client) "elster_api"
+if (-not $env:ERIC_DIR -or -not (Test-Path (Join-Path $env:ERIC_DIR "ericapi.dll"))) {
+    throw "ERIC_DIR must point at an unpacked ERiC for Windows (with ericapi.dll)"
+}
+$work = Join-Path $env:TEMP "taxsoma-build"
+Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $work | Out-Null
+
+$extra = @()
+if ($env:ERIC_HERSTELLER_ID) {
+    if ($env:ERIC_HERSTELLER_ID -notmatch '^\d+$') { throw "ERIC_HERSTELLER_ID must be digits" }
+    Set-Content -NoNewline -Encoding ascii (Join-Path $work "hersteller_id.txt") $env:ERIC_HERSTELLER_ID
+    $extra += @("--add-data", "$work\hersteller_id.txt;.")
+} else {
+    Write-Warning "no ERIC_HERSTELLER_ID: the package can check but not send"
+}
+
+Push-Location $client
+try {
+    & $Python -m PyInstaller --noconfirm --clean --windowed --name taxsoma `
+        --distpath (Join-Path $client "dist") --workpath (Join-Path $work "pyi") --specpath $work `
+        --paths $api `
+        --hidden-import vast --hidden-import postfach --hidden-import otto_lib --hidden-import cert_pin `
+        --collect-submodules webview `
+        --add-data "$client\ui;ui" `
+        --add-data "$($env:ERIC_DIR);eric" `
+        @extra `
+        taxsoma_client.py
+    if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed ($LASTEXITCODE)" }
+} finally { Pop-Location }
+Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+& (Join-Path $client "dist\taxsoma\taxsoma.exe") --selftest
+Write-Host "built: $(Join-Path $client 'dist\taxsoma\taxsoma.exe')"

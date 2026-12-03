@@ -1,0 +1,9 @@
+__pycache__/
+dist/
+build/*/
+hersteller_id.txt
+*.spec
+!build/
+build/*
+!build/*.ps1
+!build/*.sh

@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>taxsoma</title>
+<style>
+:root { --bg:#fbfaf7; --fg:#1d1f21; --muted:#5d6166; --line:#dedad2; --card:#ffffff; --acc:#1f6f5c; --err:#a3302a; --warn:#8a5a00; }
+@media (prefers-color-scheme: dark) { :root { --bg:#16181a; --fg:#e8e6e1; --muted:#a3a7ab; --line:#33373b; --card:#1e2124; --acc:#5fbfa3; --err:#e57a72; --warn:#e0b35a; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display:flex; align-items:baseline; gap:14px; padding:14px 20px 0; }
+header h1 { font-size:1.5rem; margin:0; } header span { color:var(--muted); font-size:.9rem; }
+nav { display:flex; gap:4px; padding:10px 20px 0; border-bottom:1px solid var(--line); }
+nav button { background:none; color:var(--muted); border:1px solid transparent; border-bottom:0; border-radius:8px 8px 0 0; padding:8px 14px; margin:0; }
+nav button.on { background:var(--card); color:var(--fg); border-color:var(--line); margin-bottom:-1px; }
+main { padding:16px 20px 40px; max-width:980px; }
+section { display:none; } section.on { display:block; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin:0 0 14px; }
+h2 { font-size:1.1rem; margin:0 0 .5em; }
+label { display:block; font-size:.88rem; color:var(--muted); margin:.6em 0 .2em; }
+input, select, textarea { width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); font:inherit; }
+.row { display:flex; gap:8px; align-items:center; } .row > input, .row > select { flex:1; }
+button { padding:8px 14px; border:0; border-radius:6px; background:var(--acc); color:#fff; font:inherit; cursor:pointer; margin-top:10px; white-space:nowrap; }
+.row button { margin-top:0; }
+button.ghost { background:none; color:var(--acc); border:1px solid var(--acc); }
+button.danger { background:var(--err); }
+button:disabled { opacity:.45; cursor:not-allowed; }
+pre { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:10px; max-height:320px; overflow:auto; font-size:.8rem; white-space:pre-wrap; word-break:break-word; }
+.note { color:var(--muted); font-size:.88rem; }
+.ok { color:var(--acc); font-weight:600; } .err { color:var(--err); font-weight:600; } .warn { color:var(--warn); font-weight:600; }
+table { border-collapse:collapse; width:100%; font-size:.92rem; } td { padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+td:first-child { color:var(--muted); width:34%; }
+.badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:.8rem; border:1px solid currentColor; }
+</style>
+</head>
+<body>
+<header><h1>taxsoma</h1><span id="hdr">wird geladen …</span></header>
+<nav>
+  <button data-tab="set" class="on">Einstellungen</button>
+  <button data-tab="xml">Prüfen &amp; Senden</button>
+  <button data-tab="gst">Grundsteuer Bayern</button>
+  <button data-tab="vast">Belege abrufen</button>
+</nav>
+<main>
+
+<section id="set" class="on">
+  <div class="card">
+    <h2>Zertifikat</h2>
+    <p class="note">Ihre ELSTER-Zertifikatsdatei (.pfx) und das Kennwort bleiben auf diesem Rechner. taxsoma signiert lokal und sendet direkt an ELSTER; das Kennwort wird nicht gespeichert und beim Beenden vergessen.</p>
+    <label>Zertifikatsdatei</label>
+    <div class="row"><input id="cert" readonly placeholder="keine gewählt"><button class="ghost" data-choose="cert">Wählen …</button></div>
+    <label for="pin">Kennwort</label>
+    <div class="row"><input id="pin" type="password" autocomplete="off"><button id="pinBtn">Prüfen</button><button class="ghost" id="forgetBtn">Vergessen</button></div>
+    <div id="pinOut"></div>
+  </div>
+  <div class="card">
+    <h2>Ordner</h2>
+    <label>Ablage (gesendete Erklärungen, Protokolle, Belege)</label>
+    <div class="row"><input id="out_dir" readonly><button class="ghost" data-choose="out_dir">Wählen …</button></div>
+    <label>ERiC (Bibliothek der Finanzverwaltung)</label>
+    <div class="row"><input id="eric_dir" readonly><button class="ghost" data-choose="eric_dir">Wählen …</button></div>
+    <div id="ericOut" class="note"></div>
+  </div>
+  <p class="note" id="about"></p>
+</section>
+
+<section id="xml">
+  <div class="card">
+    <h2>ELSTER-XML prüfen und senden</h2>
+    <div class="row"><input id="xmlPath" readonly placeholder="keine Datei"><button class="ghost" id="xmlOpen">Öffnen …</button></div>
+    <div id="xmlInfo"></div>
+    <label for="xmlArt">Datenart</label>
+    <input id="xmlArt" list="arten"><datalist id="arten"></datalist>
+    <div class="row" style="margin-top:10px"><button id="xmlCheck" disabled>Prüfen</button><button class="danger" id="xmlSend" disabled>Senden …</button></div>
+    <div id="xmlOut"></div>
+  </div>
+</section>
+
+<section id="gst">
+  <div class="card">
+    <h2>Grundsteuer Bayern (Erklärung E88)</h2>
+    <p class="note">Eingabedatei im JSON-Format von gst_by_xml.py (Eigentümer, Flurstücke, Einheiten). Pro Einheit entsteht eine XML in der Ablage; danach unter „Prüfen &amp; Senden“ übermitteln.</p>
+    <div class="row"><input id="gstPath" readonly placeholder="keine Datei"><button class="ghost" id="gstOpen">Öffnen …</button></div>
+    <label for="gstUnit">Einheit</label><select id="gstUnit"></select>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="gstEcht" style="width:auto"> Echtfall (ohne Testmerker)</label>
+    <button id="gstBuild" disabled>Erzeugen und prüfen</button>
+    <div id="gstOut"></div>
+  </div>
+</section>
+
+<section id="vast">
+  <div class="card">
+    <h2>Belege abrufen (vorausgefüllte Steuererklärung)</h2>
+    <p class="note">Lohnsteuerbescheinigungen, Renten-, Kranken- und Pflegeversicherungsdaten, die ELSTER zu einer Steuer-ID vorliegen. Bereits abgerufene Belege werden nicht erneut geholt.</p>
+    <label for="vIds">Steuer-ID(s), mit Komma getrennt</label><input id="vIds" inputmode="numeric">
+    <label for="vYears">Jahre (leer = die zwei letzten)</label><input id="vYears" placeholder="z. B. 2025, 2024">
+    <button id="vRun">Abrufen</button>
+    <div id="vOut"></div>
+  </div>
+</section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const table = rows => '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join('') + '</table>';
+let api, info = {};
+
+function busy(btn, on) { btn.disabled = on; btn.dataset.t = btn.dataset.t || btn.textContent; btn.textContent = on ? 'bitte warten …' : btn.dataset.t; }
+async function call(btn, fn) {
+  if (btn) busy(btn, true);
+  try { return await fn(); } catch (e) { return {ok: false, error: String(e)}; } finally { if (btn) busy(btn, false); }
+}
+function fail(r) { return `<p class="err">${esc(r.error || 'Fehler')}</p>` + (r.trace ? `<details><summary class="note">Details</summary><pre>${esc(r.trace)}</pre></details>` : ''); }
+
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button, section').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); $(b.dataset.tab).classList.add('on');
+});
+
+async function refresh() {
+  info = await api.info();
+  if (!info.ok) { $('hdr').innerHTML = fail(info); return; }
+  $('cert').value = info.cert; $('out_dir').value = info.out_dir; $('eric_dir').value = info.eric_dir;
+  $('ericOut').innerHTML = info.eric_ok ? `ERiC ${esc(info.eric_version)} geladen` : `<span class="err">ERiC nicht geladen ${esc(info.eric_version)}</span>`;
+  $('hdr').innerHTML = [
+    info.pin_set ? '<span class="badge ok">Zertifikat entsperrt</span>' : '<span class="badge">Zertifikat gesperrt</span>',
+    info.hersteller_id ? '<span class="badge ok">Senden möglich</span>' : '<span class="badge warn">nur Prüfen (keine Hersteller-ID)</span>'
+  ].join(' ');
+  $('arten').innerHTML = info.datenarten.map(d => `<option value="${esc(d)}">`).join('');
+  $('about').textContent = `taxsoma ${info.app_version} · MIT-Lizenz · github.com/gerontec/taxsoma · Einstellungen: ${info.config} · keine Steuerberatung`;
+}
+
+document.querySelectorAll('[data-choose]').forEach(b => b.onclick = async () => {
+  const r = await call(b, () => api.choose(b.dataset.choose));
+  if (!r.ok) alert(r.error); await refresh();
+});
+$('pinBtn').onclick = async () => {
+  const r = await call($('pinBtn'), () => api.set_pin($('pin').value));
+  $('pin').value = '';
+  $('pinOut').innerHTML = r.ok ? `<p class="ok">Kennwort richtig.</p>` + table([['Inhaber', esc(r.subject)], ['gültig bis', esc(r.valid_to)]]) : fail(r);
+  refresh();
+};
+$('pin').addEventListener('keydown', e => { if (e.key === 'Enter') $('pinBtn').click(); });
+$('forgetBtn').onclick = async () => { await api.forget_pin(); $('pinOut').innerHTML = '<p class="note">Kennwort vergessen.</p>'; refresh(); };
+
+// ---------- XML ----------
+async function loadXml(path) {
+  $('xmlPath').value = path; $('xmlOut').innerHTML = '';
+  const d = await api.describe(path);
+  if (!d.ok) { $('xmlInfo').innerHTML = fail(d); return; }
+  const art = {GrundsteuerBY: 'GrundsteuerBY_2', ESt: 'ESt_2025'}[d.datenart] || d.datenart || '';
+  if (!$('xmlArt').value || !$('xmlArt').value.startsWith(d.datenart || '#')) $('xmlArt').value = art;
+  $('xmlInfo').innerHTML = table([
+    ['Datenart / Verfahren', esc(`${d.datenart || '–'} / ${d.verfahren || '–'}`)],
+    ['Art', d.testmerker ? `<span class="badge">Testfall ${esc(d.testmerker)}</span>` : '<span class="badge warn">ECHTFALL</span>'],
+    ['Hersteller-ID im XML', esc(d.hersteller_id_xml || '–')],
+    ['bereits gesendet', d.sent_before ? `<span class="warn">ja, ${esc(d.sent_before.time)}, Transferticket ${esc(d.sent_before.ticket)}</span>` : 'nein'],
+  ]);
+  $('xmlCheck').disabled = false; $('xmlSend').disabled = !(d.has_header && info.hersteller_id);
+}
+$('xmlOpen').onclick = async () => { const r = await api.open_file('xml'); if (r.ok && r.path) loadXml(r.path); };
+$('xmlCheck').onclick = async () => {
+  const r = await call($('xmlCheck'), () => api.check($('xmlPath').value, $('xmlArt').value));
+  if (r.error) { $('xmlOut').innerHTML = fail(r); return; }
+  let h = `<p class="${r.ok ? 'ok' : 'err'}">${r.ok ? 'Prüfung bestanden' : 'Prüfung nicht bestanden'}</p>`;
+  h += table([['Schema', r.schema.rc === 0 ? 'in Ordnung' : 'rc ' + r.schema.rc], ['Plausibilität', r.plausi ? esc(r.plausi.text) + ' (rc ' + r.plausi.rc + ')' : esc(r.note || '–')]]);
+  const txt = (r.plausi && r.plausi.result) || r.schema.result;
+  if (txt) h += `<pre>${esc(txt)}</pre>`;
+  $('xmlOut').innerHTML = h;
+};
+$('xmlSend').onclick = async () => {
+  const d = await api.describe($('xmlPath').value);
+  if (!info.pin_set) { alert('Bitte zuerst unter Einstellungen das Kennwort des Zertifikats eingeben.'); return; }
+  const kind = d.testmerker ? 'TESTFALL (Testmerker ' + d.testmerker + ')' : 'ECHTFALL – wird beim Finanzamt verarbeitet';
+  if (!confirm(`Jetzt an ELSTER senden?\n\n${d.path}\nDatenart: ${$('xmlArt').value}\n${kind}`)) return;
+  let again = false;
+  if (d.sent_before && !d.testmerker) {
+    if (!confirm(`Dieser Inhalt wurde schon gesendet (Transferticket ${d.sent_before.ticket}).\nTrotzdem erneut senden?`)) return;
+    again = true;
+  }
+  const r = await call($('xmlSend'), () => api.send(d.path, $('xmlArt').value, again));
+  if (r.error && r.rc === undefined) { $('xmlOut').innerHTML = fail(r); return; }
+  $('xmlOut').innerHTML = `<p class="${r.ok ? 'ok' : 'err'}">${r.ok ? 'Von ELSTER angenommen' : 'Nicht angenommen'}</p>` +
+    table([['Transferticket', esc(r.ticket || '–')], ['Art', r.echt ? 'Echtfall' : 'Testfall'], ['Meldung', esc(r.text) + ' (rc ' + r.rc + ')'],
+           ['Protokoll (PDF)', esc(r.pdf || '–')], ['Dateien', esc(r.files)]]) + (r.result ? `<pre>${esc(r.result)}</pre>` : '');
+  loadXml(d.path).then(() => {});
+};
+
+// ---------- Grundsteuer ----------
+$('gstOpen').onclick = async () => {
+  const r = await api.open_file('json'); if (!(r.ok && r.path)) return;
+  $('gstPath').value = r.path;
+  const u = await api.gst_units(r.path);
+  if (!u.ok) { $('gstOut').innerHTML = fail(u); return; }
+  $('gstUnit').innerHTML = u.units.map(x => `<option value="${esc(x.key)}">${esc(x.key)} – ${esc(x.aktenzeichen)} ${esc(x.label)}</option>`).join('');
+  $('gstBuild').disabled = !u.units.length;
+};
+$('gstBuild').onclick = async () => {
+  const r = await call($('gstBuild'), () => api.gst_build($('gstPath').value, $('gstUnit').value, $('gstEcht').checked));
+  if (!r.ok) { $('gstOut').innerHTML = fail(r); return; }
+  const c = r.check || {};
+  $('gstOut').innerHTML = table([
+    ['Datei', esc(r.path)], ['Art', r.echt ? '<span class="warn">Echtfall</span>' : 'Testfall'],
+    ['XSD', esc(Array.isArray(c.xsd) ? c.xsd.join('; ') : c.xsd)],
+    ['Schema (ERiC)', c.eric_check ? (c.eric_check.rc === 0 ? 'in Ordnung' : 'rc ' + c.eric_check.rc) : '–'],
+    ['Plausibilität', c.plausi ? 'rc ' + c.plausi.rc + (c.plausi.rc === 610001003 ? ' (plausibel, nur Hinweise)' : c.plausi.rc === 0 ? ' (plausibel)' : '') : '–'],
+  ]) + (c.plausi && c.plausi.result ? `<pre>${esc(c.plausi.result)}</pre>` : '') +
+    `<button class="ghost" id="gstToSend">Zum Senden öffnen</button>`;
+  $('gstToSend').onclick = () => { document.querySelector('nav [data-tab=xml]').click(); $('xmlArt').value = 'GrundsteuerBY_2'; loadXml(r.path); };
+};
+
+// ---------- Belege ----------
+$('vRun').onclick = async () => {
+  if (!info.pin_set) { alert('Bitte zuerst unter Einstellungen das Kennwort des Zertifikats eingeben.'); return; }
+  const r = await call($('vRun'), () => api.belege($('vIds').value, $('vYears').value));
+  $('vOut').innerHTML = (r.log !== undefined ? `<p class="${r.ok ? 'ok' : 'err'}">${r.new} neue Belege, ${r.errors} Fehler – Ablage ${esc(r.dir)}</p><pre>${esc(r.log)}</pre>` : fail(r));
+};
+
+window.addEventListener('pywebviewready', () => { api = window.pywebview.api; refresh(); });
+</script>
+</body>
+</html>

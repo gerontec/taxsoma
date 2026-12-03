@@ -1,0 +1,421 @@
+#!/usr/bin/env python3
+"""taxsoma desktop client: check and send ELSTER data on the user's own computer.
+
+The certificate file (.pfx) and its password never leave this computer: ERiC signs and
+encrypts locally and sends straight to ELSTER. The password is kept in memory only for the
+running program (never written to disk); settings (paths) live in the user's config dir.
+
+  python3 taxsoma_client.py            # window (pywebview: GTK/WebKit, Edge WebView2, Cocoa)
+  python3 taxsoma_client.py --selftest # no window: load ERiC, print the version, exit
+
+Packaged per OS with PyInstaller (see build/), the package carries Python, this code and the
+ERiC subset for that OS; no Python installation is needed on the target computer.
+
+Hersteller-ID: $ERIC_HERSTELLER_ID, else hersteller_id.txt in the package (written by the
+release build, never committed). Without it nothing can be sent (checks still work).
+"""
+import contextlib
+import datetime as dt
+import hashlib
+import io
+import json
+import os
+import re
+import sys
+import threading
+import traceback
+
+FROZEN = getattr(sys, "frozen", False)
+BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+APP_VERSION = "0.1.0"
+ERIC_HINWEISE = 610001003  # plausible, hints only
+DATENARTEN = ["GrundsteuerBY_2", "ESt_2025", "ESt_2024", "SonstigeNachrichten_22"]
+
+if not FROZEN:  # development: the shared modules live in ../elster_api
+    sys.path.insert(0, os.path.join(os.path.dirname(BASE), "elster_api"))
+
+
+def _hersteller_id():
+    if os.environ.get("ERIC_HERSTELLER_ID"):
+        return os.environ["ERIC_HERSTELLER_ID"]
+    f = os.path.join(BASE, "hersteller_id.txt")
+    if os.path.exists(f):
+        with open(f, encoding="utf-8") as fh:
+            v = fh.read().strip()
+        if v.isdigit():
+            os.environ["ERIC_HERSTELLER_ID"] = v  # eric_lib reads it at import time
+            return v
+    return None
+
+
+HERSTELLER_ID = _hersteller_id()
+if FROZEN and not os.environ.get("TAXSOMA_VERSION"):
+    os.environ["TAXSOMA_VERSION"] = APP_VERSION  # VersionClient in the TransferHeader
+
+import eric_lib  # noqa: E402  (needs ERIC_HERSTELLER_ID set first)
+import gst_by_xml  # noqa: E402
+
+
+def config_dir():
+    if os.name == "nt":
+        root = os.environ.get("APPDATA") or os.path.expanduser("~")
+    elif sys.platform == "darwin":
+        root = os.path.expanduser("~/Library/Application Support")
+    else:
+        root = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    path = os.path.join(root, "taxsoma")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def private_write(path, data):
+    """Write a file readable only by the user (mode 600 on Unix; Windows: user profile ACLs)."""
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    mode = "wb" if isinstance(data, bytes) else "w"
+    with open(path, mode, **({} if mode == "wb" else {"encoding": "utf-8"})) as f:
+        f.write(data)
+    if os.name != "nt":
+        os.chmod(path, 0o600)
+
+
+def content_md5(xml):
+    """md5 of the declaration content (<DatenTeil>), independent of TransferHeader / test marker."""
+    m = re.search(r"<DatenTeil>.*</DatenTeil>", xml or "", re.S)
+    return hashlib.md5((m.group(0) if m else xml or "").encode("utf-8")).hexdigest()
+
+
+def ticket(server_answer):
+    m = re.search(r"<TransferTicket>([^<]+)</TransferTicket>", server_answer or "")
+    return m.group(1) if m else None
+
+
+def test_marker(xml):
+    m = re.search(r"<Testmerker>([^<]*)</Testmerker>", xml or "")
+    return m.group(1).strip() if m else None
+
+
+def tag_text(xml, tag):
+    m = re.search(rf"<{tag}>([^<]*)</{tag}>", xml or "")
+    return m.group(1).strip() if m else None
+
+
+class Settings:
+    KEYS = ("eric_dir", "cert", "out_dir")
+
+    def __init__(self):
+        self.path = os.path.join(config_dir(), "settings.json")
+        self.data = {}
+        if os.path.exists(self.path):
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    self.data = {k: v for k, v in json.load(f).items() if k in self.KEYS}
+            except (OSError, ValueError):
+                self.data = {}
+        self.data.setdefault("out_dir", os.path.join(os.path.expanduser("~"), "taxsoma-daten"))
+        self.data.setdefault("eric_dir", self.default_eric())
+
+    @staticmethod
+    def default_eric():
+        for cand in (os.path.join(BASE, "eric"), os.environ.get("ERIC_HOME"),
+                     os.path.join(os.path.expanduser("~"), "eric")):
+            if cand and os.path.isdir(cand):
+                try:
+                    eric_lib.find_library(cand)
+                    return cand
+                except FileNotFoundError:
+                    pass
+        return ""
+
+    def get(self, k):
+        return self.data.get(k) or ""
+
+    def set(self, k, v):
+        if k not in self.KEYS:
+            raise KeyError(k)
+        self.data[k] = v
+        private_write(self.path, json.dumps(self.data, indent=1, ensure_ascii=False))
+
+
+class Api:
+    """Methods called from the window (pywebview js_api); every result is a JSON-able dict."""
+
+    def __init__(self):
+        self._settings = Settings()
+        self._eric = None
+        self._eric_dir = None
+        self._pin = None          # certificate password, memory only
+        self._pin_cert = None
+        self._lock = threading.Lock()
+        self._window = None
+
+    # ---------- helpers ----------
+    def _wrap(fn):  # noqa: N805  decorator inside the class body
+        def inner(self, *a, **kw):
+            try:
+                return fn(self, *a, **kw)
+            except Exception as e:  # shown in the window
+                return {"ok": False, "error": f"{type(e).__name__}: {e}",
+                        "trace": traceback.format_exc()[-2000:]}
+        inner.__name__ = fn.__name__
+        return inner
+
+    def eric(self):
+        d = self._settings.get("eric_dir")
+        if not d:
+            raise RuntimeError("Kein ERiC-Ordner eingestellt")
+        with self._lock:
+            if self._eric is None or self._eric_dir != d:
+                if self._eric is not None:
+                    raise RuntimeError("ERiC-Ordner geändert: bitte taxsoma neu starten")
+                self._eric = eric_lib.Eric(d, log_dir=os.path.join(config_dir(), "eric-log"))
+                self._eric_dir = d
+        return self._eric
+
+    def _out(self, *parts):
+        return os.path.join(self._settings.get("out_dir"), *parts)
+
+    def _need_pin(self):
+        cert = self._settings.get("cert")
+        if not cert:
+            raise RuntimeError("Keine Zertifikatsdatei (.pfx) gewählt")
+        if not self._pin or self._pin_cert != cert:
+            raise RuntimeError("Bitte zuerst das Kennwort des Zertifikats eingeben (Einstellungen)")
+        return cert, self._pin
+
+    def _dialog(self, kind, file_types=()):
+        import webview
+        if self._window is None:
+            raise RuntimeError("no window")
+        consts = getattr(webview, "FileDialog", None)
+        if kind == "folder":
+            k = consts.FOLDER if consts else webview.FOLDER_DIALOG
+        else:
+            k = consts.OPEN if consts else webview.OPEN_DIALOG
+        r = self._window.create_file_dialog(k, file_types=tuple(file_types))
+        return (r[0] if isinstance(r, (list, tuple)) else r) if r else None
+
+    # ---------- settings ----------
+    @_wrap
+    def info(self):
+        eric_ok, eric_version = False, ""
+        if self._settings.get("eric_dir"):
+            try:
+                rc, xml = self.eric().version()
+                eric_ok = rc == 0
+                m = re.search(r"<Name>lib(?:ericapi\.so|ericapi\.dylib)</Name>\s*<Produktversion>([^<]+)<", xml or "") \
+                    or re.search(r"<Name>ericapi\.dll</Name>\s*<Produktversion>([^<]+)<", xml or "") \
+                    or re.search(r"<Produktversion>([^<]+)<", xml or "")
+                eric_version = m.group(1).replace(", ", ".") if m else ""
+            except Exception as e:
+                eric_version = str(e)
+        return {"ok": True, "app_version": APP_VERSION, "hersteller_id": bool(HERSTELLER_ID),
+                "eric_dir": self._settings.get("eric_dir"), "eric_ok": eric_ok,
+                "eric_version": eric_version, "cert": self._settings.get("cert"),
+                "pin_set": bool(self._pin and self._pin_cert == self._settings.get("cert")),
+                "out_dir": self._settings.get("out_dir"), "datenarten": DATENARTEN,
+                "config": self._settings.path}
+
+    @_wrap
+    def choose(self, what):
+        if what == "eric_dir":
+            p = self._dialog("folder")
+        elif what == "out_dir":
+            p = self._dialog("folder")
+        elif what == "cert":
+            p = self._dialog("file", ["ELSTER-Zertifikat (*.pfx)", "Alle Dateien (*.*)"])
+        else:
+            raise ValueError(what)
+        if p:
+            if what == "eric_dir":
+                eric_lib.find_library(p)  # raises if there is no ERiC in it
+            self._settings.set(what, p)
+            if what == "cert":
+                self._pin = self._pin_cert = None
+        return {"ok": True, "path": p}
+
+    @_wrap
+    def open_file(self, kind):
+        types = {"xml": ["ELSTER-XML (*.xml)", "Alle Dateien (*.*)"],
+                 "json": ["JSON (*.json)", "Alle Dateien (*.*)"]}[kind]
+        return {"ok": True, "path": self._dialog("file", types)}
+
+    @_wrap
+    def set_pin(self, pin):
+        cert = self._settings.get("cert")
+        if not cert:
+            raise RuntimeError("Keine Zertifikatsdatei gewählt")
+        rc, out = self.eric().check_pin(cert, pin)
+        if rc != 0:
+            self._pin = self._pin_cert = None
+            return {"ok": False, "error": f"Kennwort abgelehnt (rc {rc}): {out[:300]}"}
+        self._pin, self._pin_cert = pin, cert
+        holder = tag_text(out, "Signaturzertifikateigenschaften") or ""
+        subject = re.search(r"<Subjekt>([^<]+)</Subjekt>", out or "")
+        return {"ok": True, "subject": subject.group(1) if subject else holder,
+                "valid_to": tag_text(out, "GueltigBis") or ""}
+
+    @_wrap
+    def forget_pin(self):
+        self._pin = self._pin_cert = None
+        return {"ok": True}
+
+    # ---------- check / send any ELSTER XML ----------
+    def _read(self, path):
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    @_wrap
+    def describe(self, path):
+        xml = self._read(path)
+        return {"ok": True, "path": path, "size": len(xml), "testmerker": test_marker(xml),
+                "datenart": tag_text(xml, "DatenArt"), "verfahren": tag_text(xml, "Verfahren"),
+                "has_header": "<TransferHeader" in xml, "hersteller_id_xml": tag_text(xml, "HerstellerID"), "md5": content_md5(xml),
+                "sent_before": self._sent_before().get(content_md5(xml))}
+
+    @_wrap
+    def check(self, path, datenart):
+        xml = self._read(path)
+        e = self.eric()
+        rc, out = e.check_xml(xml, datenart)
+        res = {"ok": rc == 0, "schema": {"rc": rc, "result": out[:4000]}}
+        if rc == 0 and HERSTELLER_ID and "<TransferHeader" in xml:
+            rc2, out2, _ = e.process(xml, datenart)
+            res["plausi"] = {"rc": rc2, "result": out2[:6000],
+                             "text": "plausibel" if rc2 in (0, ERIC_HINWEISE) else e.error_text(rc2)}
+            res["ok"] = rc2 in (0, ERIC_HINWEISE)
+        elif not HERSTELLER_ID:
+            res["note"] = "Ohne Hersteller-ID nur Schemaprüfung."
+        return res
+
+    def _sent_dir(self):
+        return self._out("gesendet")
+
+    def _sent_before(self):
+        """md5 of <DatenTeil> -> {file, ticket} for everything ELSTER accepted for real."""
+        done, d = {}, self._sent_dir()
+        if not os.path.isdir(d):
+            return done
+        for name in sorted(os.listdir(d)):
+            if not name.endswith(".meta.json"):
+                continue
+            try:
+                with open(os.path.join(d, name), encoding="utf-8") as f:
+                    m = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if m.get("echt") and m.get("ticket"):
+                done[m["md5"]] = {"file": name[:-10], "ticket": m["ticket"], "time": m.get("time")}
+        return done
+
+    @_wrap
+    def send(self, path, datenart, again=False):
+        if not HERSTELLER_ID:
+            raise RuntimeError("Dieses Paket hat keine Hersteller-ID: Senden nicht möglich")
+        cert, pin = self._need_pin()
+        xml = self._read(path)
+        if "<TransferHeader" not in xml:
+            raise RuntimeError("XML ohne TransferHeader kann nicht gesendet werden")
+        echt = not test_marker(xml)
+        h = content_md5(xml)
+        before = self._sent_before().get(h)
+        if echt and before and not again:
+            return {"ok": False, "duplicate": before,
+                    "error": f"Gleicher Inhalt wurde schon gesendet (Transferticket {before['ticket']})"}
+        e = self.eric()
+        stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+        name = re.sub(r"[^A-Za-z0-9_.-]", "_", os.path.splitext(os.path.basename(path))[0])
+        base = os.path.join(self._sent_dir(), f"{stamp}_{'echt' if echt else 'test'}_{name}")
+        os.makedirs(self._sent_dir(), mode=0o700, exist_ok=True)
+        rc, out, srv = e.process(xml, datenart, send=True, cert=cert, pin=pin, pdf=base + ".protokoll.pdf")
+        tk = ticket(srv)
+        ok = rc in (0, ERIC_HINWEISE) and bool(tk)
+        private_write(base + ".xml", xml)
+        private_write(base + ".eric.xml", out or "")
+        private_write(base + ".server.xml", srv or "")
+        private_write(base + ".meta.json", json.dumps(
+            {"md5": h, "echt": echt, "ok": ok, "rc": rc, "ticket": tk, "datenart": datenart,
+             "source": path, "time": dt.datetime.now().isoformat(timespec="seconds")}, indent=1))
+        if os.path.exists(base + ".protokoll.pdf") and os.name != "nt":
+            os.chmod(base + ".protokoll.pdf", 0o600)
+        return {"ok": ok, "echt": echt, "rc": rc, "ticket": tk,
+                "text": "angenommen" if ok else e.error_text(rc), "result": (out or "")[:4000],
+                "pdf": base + ".protokoll.pdf" if os.path.exists(base + ".protokoll.pdf") else None,
+                "files": base + ".*"}
+
+    # ---------- Grundsteuer Bayern ----------
+    @_wrap
+    def gst_units(self, json_path):
+        with open(json_path, encoding="utf-8") as f:
+            d = json.load(f)
+        return {"ok": True, "units": [{"key": u["key"], "aktenzeichen": u.get("aktenzeichen", ""),
+                                       "label": u.get("bezeichnung") or u.get("label") or ""}
+                                      for u in d.get("units", [])]}
+
+    @_wrap
+    def gst_build(self, json_path, key, echt):
+        with open(json_path, encoding="utf-8") as f:
+            d = json.load(f)
+        u = next((x for x in d.get("units", []) if x.get("key") == key), None)
+        if u is None:
+            raise KeyError(f"Einheit {key} fehlt")
+        if echt and not HERSTELLER_ID:
+            raise RuntimeError("Echtfall nur mit Hersteller-ID")
+        kw = {"testmerker": None} if echt else {}
+        sender = d.get("sender") or {}
+        if sender.get("name"):
+            kw["daten_lieferant"] = sender["name"]
+        full, res = gst_by_xml.generate(self.eric(), d, u, validate=True, **kw)
+        path = self._out("grundsteuer_by", f"{key}{'' if echt else '_test'}.xml")
+        private_write(path, full)
+        return {"ok": True, "path": path, "check": res, "echt": echt}
+
+    # ---------- Belegabruf (VaSt) ----------
+    @_wrap
+    def belege(self, idnrs, years):
+        import vast
+        if not HERSTELLER_ID:
+            raise RuntimeError("Belegabruf nur mit Hersteller-ID")
+        cert, pin = self._need_pin()
+        ids = [re.sub(r"\D", "", i) for i in re.split(r"[,\s]+", idnrs or "") if i.strip()]
+        if not ids or any(len(i) != 11 for i in ids):
+            raise ValueError("Steuer-ID: 11 Ziffern, mehrere mit Komma trennen")
+        yrs = [int(y) for y in re.findall(r"\d{4}", years or "")] or \
+            [dt.date.today().year - 1, dt.date.today().year - 2]
+        out = self._out("belege")
+        log = io.StringIO()
+        total = errors = 0
+        with contextlib.redirect_stdout(log):
+            v = vast.Vast(self.eric(), cert, pin, out)
+            for i in ids:
+                for y in yrs:
+                    n, err = v.run(i, y)
+                    total, errors = total + n, errors + err
+        return {"ok": errors == 0, "new": total, "errors": errors, "dir": out, "log": log.getvalue()}
+
+
+def ui_path():
+    return os.path.join(BASE, "ui", "index.html")
+
+
+def main(argv):
+    api = Api()
+    if "--selftest" in argv:
+        r = api.info()
+        text = json.dumps(r, indent=1, ensure_ascii=False)
+        # a windowed Windows build has no console (sys.stdout is None): also write a file
+        with open(os.path.join(config_dir(), "selftest.json"), "w", encoding="utf-8") as f:
+            f.write(text)
+        if sys.stdout:
+            print(text)
+        sys.exit(0 if r.get("eric_ok") else 1)
+    import webview
+    with open(ui_path(), encoding="utf-8") as f:
+        page = f.read()
+    # html= instead of a file path: pywebview then starts no local HTTP server (no open port)
+    api._window = webview.create_window(f"taxsoma {APP_VERSION}", html=page, js_api=api,
+                                       width=1000, height=820, min_size=(720, 560))
+    webview.start(debug="--debug" in argv, private_mode=True)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
