@@ -1,0 +1,48 @@
+taxsoma für Windows
+===================
+
+Steuerdaten prüfen und an ELSTER senden, auf Ihrem eigenen Rechner. Ihre Zertifikatsdatei
+(.pfx) und das Kennwort verlassen diesen Rechner nie. Kostenlos und quelloffen (MIT-Lizenz):
+https://github.com/gerontec/taxsoma
+
+Starten
+-------
+1. Den ganzen Ordner an einen festen Ort entpacken, z. B. C:\Programme\taxsoma oder
+   Dokumente\taxsoma. Python oder andere Programme werden nicht benötigt.
+2. taxsoma.exe starten. Warnt Windows („Der Computer wurde durch Windows geschützt“):
+   „Weitere Informationen“ → „Trotzdem ausführen“ (das Programm ist nicht signiert).
+3. Beim ersten Start die Datenschutzhinweise der Finanzverwaltung lesen und bestätigen.
+4. Unter „Einstellungen“ die ELSTER-Zertifikatsdatei wählen und das Kennwort eingeben.
+
+KI-Assistent (optional)
+-----------------------
+Mit einem KI-Abo, z. B. Claude Desktop, kann ein Agent für Sie prüfen, rechnen und Erklärungen
+vorbereiten. Er bekommt nie Ihr Kennwort und kann nichts selbst senden: vorbereitete Sendungen
+erscheinen in taxsoma unter „Prüfen & Senden“ und gehen erst nach Ihrer Bestätigung hinaus.
+
+Claude Desktop: Einstellungen → Entwickler → Konfiguration bearbeiten, dort eintragen (Pfad
+anpassen; den fertigen Eintrag zeigt taxsoma unter „Einstellungen“ an):
+
+  {
+    "mcpServers": {
+      "taxsoma": {
+        "command": "C:\\Programme\\taxsoma\\taxsoma.exe",
+        "args": ["--mcp"]
+      }
+    }
+  }
+
+Danach Claude Desktop neu starten. taxsoma vorher einmal selbst öffnen und die
+Datenschutzhinweise bestätigen.
+
+Daten
+-----
+Ablage (gesendete Erklärungen, Übertragungsprotokolle, Belege): Benutzerordner\taxsoma-daten
+Einstellungen: %APPDATA%\taxsoma. Bitte beides und die Zertifikatsdatei regelmäßig sichern.
+
+Lizenzen
+--------
+taxsoma: MIT. Enthält ERiC (ELSTER Rich Client) des Bayerischen Landesamts für Steuern,
+überlassen nach dessen Lizenzvertrag und nur als Teil von taxsoma weiterzugeben; Lizenz und
+Open-Source-Hinweise von ERiC: _internal\eric\ERiC-Lizenz.pdf. ELSTER ist eine Marke des
+Freistaats Bayern; taxsoma ist kein Produkt der Finanzverwaltung. Keine Steuerberatung.

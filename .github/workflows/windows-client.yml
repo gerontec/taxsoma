@@ -1,0 +1,115 @@
+# Windows package of the taxsoma desktop client (Python runtime + pywebview + ERiC subset).
+#
+#   tag v*                        -> build, selftest, GitHub release with the zip
+#   push changing ERIC_VERSION    -> build, selftest, pre-release "v<app>-eric<version>"
+#                                    (the dell cron pushes ERIC_VERSION when ELSTER publishes a new ERiC;
+#                                    a new ERiC may change structures, so a person promotes it to a release)
+#   other client changes          -> build + selftest only (zip as workflow artifact)
+#
+# Secrets: ELSTER_DEV_USER / ELSTER_DEV_PASS (ELSTER developer area; the build accepts the ERiC
+# licence on the manufacturer's behalf, as he decided on 2026-12-03), ERIC_HERSTELLER_ID.
+# ERiC leaves the runner only inside the taxsoma zip (ERiC licence § 4: only as part of the product).
+name: Windows client
+
+on:
+  push:
+    branches: [elster-api]
+    tags: ['v*']
+    paths:
+      - 'client/**'
+      - 'elster_api/ERIC_VERSION'
+      - 'elster_api/eric_lib.py'
+      - 'elster_api/gst_by_xml.py'
+      - 'elster_api/vast.py'
+      - 'elster_api/postfach.py'
+      - 'elster_api/otto_lib.py'
+      - 'elster_api/cert_pin.py'
+      - 'elster_api/tax_calc.py'
+      - 'elster_api/static/datenschutz-steuerverwaltung.txt'
+      - '.github/workflows/windows-client.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-client-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python packages
+        run: python -m pip install --disable-pip-version-check pywebview pyinstaller lxml requests
+
+      - name: Fetch ERiC (Windows-x86_64, needed plugins only)
+        id: eric
+        env:
+          ELSTER_DEV_USER: ${{ secrets.ELSTER_DEV_USER }}
+          ELSTER_DEV_PASS: ${{ secrets.ELSTER_DEV_PASS }}
+        run: python client/build/fetch_eric.py --platform Windows-x86_64 --out "$env:RUNNER_TEMP\eric" --accept-licence
+
+      - name: Build and selftest
+        env:
+          ERIC_DIR: ${{ runner.temp }}\eric
+          ERIC_HERSTELLER_ID: ${{ secrets.ERIC_HERSTELLER_ID }}
+        run: |
+          $py = (Get-Command python).Source
+          powershell -ExecutionPolicy Bypass -File client/build/build_windows.ps1 -Python $py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Release kind
+        id: kind
+        shell: bash
+        run: |
+          app=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' client/taxsoma_client.py)
+          eric=${{ steps.eric.outputs.eric_version }}
+          zip=$(ls client/dist/taxsoma-*-windows-x64.zip)
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "kind=release" >> "$GITHUB_OUTPUT"; echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == push ]] && git diff --name-only HEAD~1 HEAD | grep -qx 'elster_api/ERIC_VERSION'; then
+            echo "kind=prerelease" >> "$GITHUB_OUTPUT"; echo "tag=v$app-eric$eric" >> "$GITHUB_OUTPUT"
+          else
+            echo "kind=none" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: taxsoma-windows-x64
+          path: ${{ steps.kind.outputs.zip }}
+          retention-days: 14
+
+      - name: GitHub release
+        if: steps.kind.outputs.kind != 'none'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip="${{ steps.kind.outputs.zip }}"
+          sha=$(sha256sum "$zip" | cut -d' ' -f1)
+          cat > notes.md <<EOF
+          taxsoma ${{ steps.kind.outputs.app }} für Windows 10/11 (64 Bit) mit ERiC ${{ steps.eric.outputs.eric_version }}.
+
+          Entpacken, \`taxsoma.exe\` starten. Kein Python nötig. Zertifikat und Kennwort bleiben auf Ihrem Rechner.
+          KI-Assistent (MCP): \`taxsoma.exe --mcp\`, Anleitung in \`LIESMICH.txt\`.
+
+          SHA-256: \`$sha\`
+
+          Enthält ERiC des Bayerischen Landesamts für Steuern, nur als Teil von taxsoma weiterzugeben. Keine Steuerberatung.
+          EOF
+          sed -i 's/^          //' notes.md
+          flag=""; [[ "${{ steps.kind.outputs.kind }}" == prerelease ]] && flag="--prerelease"
+          gh release create "${{ steps.kind.outputs.tag }}" "$zip" $flag --target "$GITHUB_SHA" \
+            --title "taxsoma ${{ steps.kind.outputs.app }} (ERiC ${{ steps.eric.outputs.eric_version }})" --notes-file notes.md

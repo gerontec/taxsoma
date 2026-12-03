@@ -29,6 +29,11 @@ FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 APP_VERSION = "0.1.0"
 ERIC_HINWEISE = 610001003  # plausible, hints only
+# pywebview accepts only letters, digits and spaces before the brackets (no "-"):
+# a bad filter raises and the dialog never opens; --selftest checks these
+FILE_TYPES = {"cert": ["ELSTER Zertifikat (*.pfx;*.p12)", "Alle Dateien (*.*)"],
+              "xml": ["ELSTER XML (*.xml)", "Alle Dateien (*.*)"],
+              "json": ["JSON (*.json)", "Alle Dateien (*.*)"]}
 CONSENT_VERSION = "eric-lizenz-5-v1"  # bump when the notices change: users confirm again
 DATENSCHUTZ_HINWEIS = (
     "Mit dieser Software werden personenbezogene Daten im Sinne des Art. 4 Nr. 1 Datenschutzgrundverordnung "
@@ -234,7 +239,7 @@ class Api:
         elif what == "out_dir":
             p = self._dialog("folder")
         elif what == "cert":
-            p = self._dialog("file", ["ELSTER-Zertifikat (*.pfx)", "Alle Dateien (*.*)"])
+            p = self._dialog("file", FILE_TYPES["cert"])
         else:
             raise ValueError(what)
         if p:
@@ -247,9 +252,7 @@ class Api:
 
     @_wrap
     def open_file(self, kind):
-        types = {"xml": ["ELSTER-XML (*.xml)", "Alle Dateien (*.*)"],
-                 "json": ["JSON (*.json)", "Alle Dateien (*.*)"]}[kind]
-        return {"ok": True, "path": self._dialog("file", types)}
+        return {"ok": True, "path": self._dialog("file", FILE_TYPES[kind])}
 
     @_wrap
     def set_pin(self, pin):
@@ -501,13 +504,22 @@ def main(argv):
         return
     if "--selftest" in argv:
         r = api.info()
+        try:
+            from webview.util import parse_file_type
+            for types in FILE_TYPES.values():
+                for t in types:
+                    parse_file_type(t)
+            r["file_filters_ok"] = True
+        except Exception as e:
+            r["ok"] = r["file_filters_ok"] = False
+            r["error"] = f"file filter: {e}"
         text = json.dumps(r, indent=1, ensure_ascii=False)
         # a windowed Windows build has no console (sys.stdout is None): also write a file
         with open(os.path.join(config_dir(), "selftest.json"), "w", encoding="utf-8") as f:
             f.write(text)
         if sys.stdout:
             print(text)
-        sys.exit(0 if r.get("eric_ok") else 1)
+        sys.exit(0 if r.get("eric_ok") and r.get("file_filters_ok") else 1)
     import webview
     with open(ui_path(), encoding="utf-8") as f:
         page = f.read()

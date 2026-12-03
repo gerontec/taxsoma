@@ -7,3 +7,5 @@ hersteller_id.txt
 build/*
 !build/*.ps1
 !build/*.sh
+!build/*.py
+!build/*.txt

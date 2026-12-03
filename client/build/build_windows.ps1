@@ -42,5 +42,15 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed ($LASTEXITCODE)" }
 } finally { Pop-Location }
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
-& (Join-Path $client "dist\taxsoma\taxsoma.exe") --selftest
-Write-Host "built: $(Join-Path $client 'dist\taxsoma\taxsoma.exe')"
+$dist = Join-Path $client "dist\taxsoma"
+Copy-Item (Join-Path $PSScriptRoot "LIESMICH.txt") $dist
+# a windowed exe does not block the shell: wait explicitly and fail the build on a bad selftest
+$st = Start-Process (Join-Path $dist "taxsoma.exe") -ArgumentList "--selftest" -Wait -PassThru
+Get-Content (Join-Path $env:APPDATA "taxsoma\selftest.json")
+if ($st.ExitCode -ne 0) { throw "selftest failed (exit $($st.ExitCode))" }
+$ver = (Select-String -Path (Join-Path $client "taxsoma_client.py") -Pattern '^APP_VERSION = "([^"]+)"').Matches[0].Groups[1].Value
+$zip = Join-Path $client "dist\taxsoma-$ver-windows-x64.zip"
+Remove-Item $zip -ErrorAction SilentlyContinue
+Compress-Archive -Path $dist -DestinationPath $zip -CompressionLevel Optimal
+Write-Host "built: $dist"
+Write-Host "zip:   $zip ($([math]::Round((Get-Item $zip).Length / 1MB, 1)) MB)"

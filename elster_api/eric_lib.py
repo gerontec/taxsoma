@@ -71,7 +71,8 @@ def find_library(eric_dir):
     Linux download: <dir>/lib/libericapi.so with lib/plugins.
     Windows / WISO: <dir>/ericapi.dll with plugins next to it.
     """
-    for libdir in (os.path.join(eric_dir, "lib"), eric_dir):
+    # Linux download: lib/; Windows download: dll/ (plugins inside); packaged client: the dir itself
+    for libdir in (os.path.join(eric_dir, "lib"), os.path.join(eric_dir, "dll"), eric_dir):
         name = "ericapi.dll" if WINDOWS else "libericapi.so"
         path = os.path.join(libdir, name)
         if os.path.exists(path):
