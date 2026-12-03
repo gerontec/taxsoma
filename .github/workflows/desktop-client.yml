@@ -157,6 +157,9 @@ jobs:
             echo
             echo "Enthält ERiC des Bayerischen Landesamts für Steuern, nur als Teil von taxsoma weiterzugeben. Keine Steuerberatung."
           } > notes.md
+          # version-less copies: https://github.com/gerontec/taxsoma/releases/latest/download/<name> stays valid
+          cp pkg/taxsoma-*-windows-x64.zip pkg/taxsoma-windows-x64.zip
+          cp pkg/taxsoma-*-linux-x64.run pkg/taxsoma-linux-x64.run
           flag=""; [[ "${{ steps.kind.outputs.kind }}" == prerelease ]] && flag="--prerelease"
           gh release create "${{ steps.kind.outputs.tag }}" pkg/* $flag --target "$GITHUB_SHA" \
             --title "taxsoma ${{ steps.kind.outputs.app }} (ERiC ${{ needs.windows.outputs.eric_version }})" --notes-file notes.md

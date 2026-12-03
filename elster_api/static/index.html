@@ -28,12 +28,41 @@ table { border-collapse:collapse; width:100%; font-size:.95rem; } td { padding:4
 .err { color:var(--err); }
 footer { color:var(--muted); font-size:.85rem; margin-top:32px; }
 a { color:var(--acc); }
+.dl { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; margin:12px 0 6px; }
+.dl a { display:block; text-decoration:none; border:1px solid var(--acc); border-radius:8px; padding:12px 14px; color:var(--fg); }
+.dl a:hover { background:var(--bg); }
+.dl b { display:block; color:var(--acc); font-size:1.05rem; }
+.dl span { font-size:.88rem; color:var(--muted); }
+ul.features { margin:.4em 0 0; padding-left:1.2em; } ul.features li { margin:.25em 0; }
 </style>
 </head>
 <body>
 <main>
 <h1>taxsoma</h1>
-<p class="lead">Steuer prüfen und rechnen – kostenlos, quelloffen, <strong>ohne Übermittlung an das Finanzamt</strong>. Eingaben werden nur für die Anfrage verarbeitet und nicht gespeichert.</p>
+<p class="lead">Steuer rechnen, prüfen und an ELSTER senden – kostenlos und quelloffen. Senden geht mit dem Desktop-Programm auf Ihrem eigenen Rechner; die Werkzeuge auf dieser Seite rechnen und prüfen <strong>ohne Übermittlung an das Finanzamt</strong> und speichern nichts.</p>
+
+<section id="download">
+<h2>Desktop-Programm: Steuer erklären und an ELSTER senden</h2>
+<p>Zertifikat (.pfx) und Kennwort bleiben auf Ihrem Rechner: taxsoma signiert lokal und sendet direkt an ELSTER. Kein Konto, keine Cloud, kein Python nötig.</p>
+<div class="dl">
+<a href="https://github.com/gerontec/taxsoma/releases/latest/download/taxsoma-windows-x64.zip"><b>⬇ Windows 10/11</b><span>zip entpacken, <code>taxsoma.exe</code> starten · 64 Bit · ca. 46 MB</span></a>
+<a href="https://github.com/gerontec/taxsoma/releases/latest/download/taxsoma-linux-x64.run"><b>⬇ Linux</b><span><code>sh taxsoma-linux-x64.run</code> installiert ohne root · x86_64 · ca. 64 MB</span></a>
+</div>
+<p class="note">Neueste Version mit Prüfsummen (SHA-256) und allen früheren Versionen: <a href="https://github.com/gerontec/taxsoma/releases">github.com/gerontec/taxsoma/releases</a>. Das Programm ist nicht signiert; Windows warnt deshalb beim ersten Start („Weitere Informationen“ → „Trotzdem ausführen“). Linux braucht WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora, Mint).</p>
+<h2 style="margin-top:1em">Was das Programm kann</h2>
+<ul class="features">
+<li><strong>Prüfen &amp; Senden:</strong> ELSTER-Erklärungen mit ERiC, der Bibliothek der Finanzverwaltung, prüfen und übermitteln; Übertragungsprotokoll als PDF, Schutz vor doppeltem Senden.</li>
+<li><strong>Grundsteuer Bayern:</strong> Erklärung E88 im Flächenmodell erzeugen und senden.</li>
+<li><strong>Schenkung &amp; Erbschaft:</strong> Steuer nach dem ErbStG berechnen (Steuerklasse, Freibeträge, Versorgungsfreibetrag, Härteausgleich, Zusammenrechnung über 10 Jahre) und die Schenkungsteuererklärung elektronisch abgeben.</li>
+<li><strong>Brief ans Finanzamt:</strong> formlose Nachricht über ELSTER mit PDF-Anhängen, mit Eingangsbestätigung.</li>
+<li><strong>ELSTER-Postfach:</strong> Steuerbescheide und Bescheiddaten abholen und dauerhaft auf dem eigenen Rechner archivieren – ELSTER hält sie nur begrenzt bereit.</li>
+<li><strong>Belege abrufen:</strong> vorausgefüllte Daten (Lohnsteuerbescheinigung, Rente, Kranken- und Pflegeversicherung) zur Steuer-ID.</li>
+<li><strong>Belege vom Handy:</strong> mit einer beliebigen Scanner-App als PDF an die eigene E-Mail schicken und übernehmen, ohne Cloud dazwischen.</li>
+<li><strong>KI-Assistent (MCP):</strong> Claude Desktop und andere KI-Agenten können rechnen, prüfen, Bescheide lesen und Erklärungen oder Briefe vorbereiten. Sie bekommen nie Ihr Kennwort; gesendet wird erst nach Ihrer Bestätigung im Programm.</li>
+<li><strong>Immer aktuell:</strong> jede neue ERiC-Version der Finanzverwaltung wird automatisch eingebaut.</li>
+</ul>
+<p class="note">Kostenlos und quelloffen (MIT). Enthält ERiC des Bayerischen Landesamts für Steuern, nur als Teil von taxsoma weiterzugeben.</p>
+</section>
 
 <section class="consent" id="consent">
 <h2>Datenschutzhinweise</h2>
@@ -72,10 +101,32 @@ a { color:var(--acc); }
 </section>
 
 <section>
+<h2>Schenkung- und Erbschaftsteuer (ErbStG)</h2>
+<p class="note">Steuerklasse und Freibetrag aus dem Verwandtschaftsverhältnis, Versorgungsfreibetrag im Erbfall, Hausrat-Freibeträge, Erbfallkostenpauschale, Tarif mit Härteausgleich (§ 19 Abs. 3) und Zusammenrechnung mit Vorschenkungen derselben Person aus 10 Jahren (§ 14). Werte sind Steuerwerte; Grundstücke und Betriebe brauchen eine eigene Bewertung.</p>
+<div class="grid">
+<div><label for="b_art">Art</label><select id="b_art"><option value="schenkung">Schenkung</option><option value="erbschaft">Erbschaft</option></select></div>
+<div><label for="b_rel">Erwerber ist … des Schenkers/Erblassers</label><select id="b_rel"><option value="51">Ehegatte</option><option value="50">Lebenspartner einer eingetragenen Lebenspartnerschaft</option><option value="52" selected>Kind</option><option value="53">Stiefkind</option><option value="67">Enkel ((Stief-)Kind eines lebenden (Stief-)Kindes)</option><option value="54">Kind eines verstorbenen Kindes</option><option value="55">Kind eines verstorbenen Stiefkindes</option><option value="56">Abkömmling eines (Stief-)Enkels</option><option value="57">Eltern</option><option value="58">Voreltern</option><option value="59">Schwester/Bruder</option><option value="60">Abkömmling ersten Grades von Schwester/Bruder</option><option value="61">Stiefeltern</option><option value="62">Schwiegereltern</option><option value="63">Schwiegerkind</option><option value="64">geschiedener Ehegatte</option><option value="49">Lebenspartner einer aufgehobenen Lebenspartnerschaft</option><option value="65">übriger Erwerber (natürliche Person)</option><option value="66">übriger Erwerber (nicht natürliche Person)</option></select></div>
+<div><label for="b_datum">Datum</label><input id="b_datum" type="date"></div>
+<div><label for="b_erwerb">Wert des Erwerbs gesamt (€)</label><input id="b_erwerb" type="number" min="0" value="500000"></div>
+<div><label for="b_hausrat">davon Hausrat (€)</label><input id="b_hausrat" type="number" min="0" value="0"></div>
+<div><label for="b_beweg">davon Auto, Schmuck … (€)</label><input id="b_beweg" type="number" min="0" value="0"></div>
+<div><label for="b_schulden">Schulden/Verbindlichkeiten (€)</label><input id="b_schulden" type="number" min="0" value="0"></div>
+<div><label for="b_kosten">Erbfall-/Erwerbsnebenkosten (€)</label><input id="b_kosten" type="number" min="0" value="0"></div>
+<div><label for="b_frei">sonst steuerfrei, z. B. Familienheim (€)</label><input id="b_frei" type="number" min="0" value="0"></div>
+<div><label for="b_vor">Vorschenkungen, 10 Jahre (€)</label><input id="b_vor" type="number" min="0" value="0"></div>
+<div><label for="b_vorst">darauf gezahlte Steuer (€)</label><input id="b_vorst" type="number" min="0" value="0"></div>
+<div><label for="b_alter">Alter des Kindes (Erbfall)</label><input id="b_alter" type="number" min="0" max="120"></div>
+</div>
+<button class="go" data-run="erbst" disabled>Berechnen</button>
+<div id="erbst_out"></div>
+<p class="note">Die Schenkungsteuererklärung selbst geben Sie mit dem Desktop-Programm elektronisch ab (Schenkungen sind binnen 3 Monaten anzuzeigen, § 30 ErbStG).</p>
+</section>
+
+<section>
 <h2>ELSTER-XML prüfen</h2>
 <p class="note">Schemaprüfung durch ERiC 44.3.6.</p>
 <label for="x_art">Datenart</label>
-<select id="x_art"><option value="GrundsteuerBY_2">Grundsteuer Bayern (GrundsteuerBY_2)</option><option value="ESt_2025">Einkommensteuer 2025 (ESt_2025)</option></select>
+<select id="x_art"><option value="GrundsteuerBY_2">Grundsteuer Bayern (GrundsteuerBY_2)</option><option value="ESt_2025">Einkommensteuer 2025 (ESt_2025)</option><option value="Schenkungsteuer_5">Schenkungsteuer (Schenkungsteuer_5)</option></select>
 <label for="x_xml">XML</label><textarea id="x_xml" placeholder="&lt;?xml version=&quot;1.0&quot; …"></textarea>
 <button class="go" data-run="xml" disabled>Prüfen</button>
 <div id="xml_out"></div>
@@ -117,6 +168,25 @@ const runs = {
   async est(out) {
     const j = await post('/api/tax/income', {year: +val('e_year'), zve: +val('e_zve'), joint: val('e_joint') === '1', church_rate: +val('e_kist')});
     out.innerHTML = table(Object.entries(j).map(([k, v]) => [esc(k), typeof v === 'number' ? eur(v) : esc(v)]));
+  },
+  async erbst(out) {
+    const art = val('b_art'), d = {art, verwandtschaft: +val('b_rel'), erwerb: +val('b_erwerb'), datum: val('b_datum') || null,
+      hausrat: +val('b_hausrat'), bewegliches: +val('b_beweg'), schulden: +val('b_schulden'), steuerfrei: +val('b_frei'),
+      alter_erwerber: val('b_alter') === '' ? null : +val('b_alter')};
+    d[art === 'erbschaft' ? 'erbfallkosten' : 'erwerbsnebenkosten'] = +val('b_kosten');
+    if (+val('b_vor')) d.vorerwerbe = [{wert: +val('b_vor'), gezahlte_steuer: +val('b_vorst')}];
+    const j = await post('/api/erbst/calc', d);
+    const e0 = v => Number(v).toLocaleString('de-DE', {maximumFractionDigits: 0}) + ' €';
+    out.innerHTML = table(j.schritte.map(x => [esc(x.text), e0(x.betrag)]).concat([
+      ['Bereicherung', e0(j.bereicherung)],
+      ...(j.vorerwerbe_10_jahre ? [['+ Vorerwerbe 10 Jahre', e0(j.vorerwerbe_10_jahre)]] : []),
+      ['− persönlicher Freibetrag (§ 16)', e0(j.persoenlicher_freibetrag)],
+      ...(j.versorgungsfreibetrag ? [['− Versorgungsfreibetrag (§ 17)', e0(j.versorgungsfreibetrag)]] : []),
+      ['steuerpflichtiger Erwerb', e0(j.steuerpflichtiger_erwerb)],
+      [`Steuerklasse ${j.steuerklasse}, Satz ${j.steuersatz_prozent} %`, e0(j.steuer_gesamterwerb)],
+      ...(j.anrechnung_vorerwerbe ? [['− Anrechnung Vorerwerbe (§ 14)', e0(j.anrechnung_vorerwerbe)]] : []),
+      ['<strong>Schenkung-/Erbschaftsteuer</strong>', '<strong>' + e0(j.steuer) + '</strong>']]))
+      + (j.hinweise || []).map(h => `<p class="note">${esc(h)}</p>`).join('');
   },
   async xml(out) {
     const j = await post('/api/eric/check?datenart=' + encodeURIComponent(val('x_art')), val('x_xml'), 'application/xml');
