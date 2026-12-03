@@ -29,6 +29,18 @@ FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 APP_VERSION = "0.1.0"
 ERIC_HINWEISE = 610001003  # plausible, hints only
+CONSENT_VERSION = "eric-lizenz-5-v1"  # bump when the notices change: users confirm again
+DATENSCHUTZ_HINWEIS = (
+    "Mit dieser Software werden personenbezogene Daten im Sinne des Art. 4 Nr. 1 Datenschutzgrundverordnung "
+    "(DSGVO) und Art. 9 Abs. 1 DSGVO zum Zwecke der Verarbeitung erhoben. Neben den reinen Daten, die zur "
+    "Steuerveranlagung benötigt werden, erhebt die Software Daten über die Art des Betriebssystems des Nutzers "
+    "und übermittelt diese an die Finanzverwaltung. Diese Daten werden benötigt, um die ordnungsgemäße "
+    "Verarbeitung der Daten sicherzustellen und Fehlern im Verarbeitungsprozess vorzubeugen. Die Nutzung der "
+    "Daten erfolgt im Rahmen des Art. 6 Abs. 1 UAbs. 1 Buchst. e i.V.m. Abs. 3 UAbs. 1 Buchst. b DSGVO i.V.m. "
+    "bundes- bzw. landesgesetzlicher Steuergesetze durch die Finanzverwaltung und nur für den genannten Zweck.")
+DATENSICHERUNG = ("Sichern Sie die Ablage von taxsoma (gesendete Erklärungen, Übertragungsprotokolle, Belege) "
+                  "und Ihre Zertifikatsdatei regelmäßig, z. B. auf einem externen Datenträger. Ohne Sicherung "
+                  "gehen sie bei einem Defekt des Rechners verloren.")
 DATENARTEN = ["GrundsteuerBY_2", "ESt_2025", "ESt_2024", "SonstigeNachrichten_22"]
 
 if not FROZEN:  # development: the shared modules live in ../elster_api
@@ -100,7 +112,7 @@ def tag_text(xml, tag):
 
 
 class Settings:
-    KEYS = ("eric_dir", "cert", "out_dir")
+    KEYS = ("eric_dir", "cert", "out_dir", "consent")
 
     def __init__(self):
         self.path = os.path.join(config_dir(), "settings.json")
@@ -213,7 +225,7 @@ class Api:
                 "eric_version": eric_version, "cert": self._settings.get("cert"),
                 "pin_set": bool(self._pin and self._pin_cert == self._settings.get("cert")),
                 "out_dir": self._settings.get("out_dir"), "datenarten": DATENARTEN,
-                "config": self._settings.path}
+                "config": self._settings.path, "consented": self.consented()}
 
     @_wrap
     def choose(self, what):
@@ -257,6 +269,29 @@ class Api:
     @_wrap
     def forget_pin(self):
         self._pin = self._pin_cert = None
+        return {"ok": True}
+
+    # ---------- notices required by the ERiC licence (§ 5 Abs. 1, 2, 8) ----------
+    def consented(self):
+        return self._settings.get("consent").startswith(CONSENT_VERSION + " ")
+
+    @_wrap
+    def notices(self):
+        text = ""
+        for p in (os.path.join(BASE, "ui", "datenschutz-steuerverwaltung.txt"),
+                  os.path.join(os.path.dirname(BASE), "elster_api", "static", "datenschutz-steuerverwaltung.txt")):
+            if os.path.exists(p):
+                with open(p, encoding="utf-8") as f:
+                    text = f.read()
+                break
+        return {"ok": True, "consented": self.consented(), "hinweis": DATENSCHUTZ_HINWEIS,
+                "information": text, "datensicherung": DATENSICHERUNG}
+
+    @_wrap
+    def set_consent(self, yes):
+        if not yes:
+            raise ValueError("Ohne Bestätigung kann taxsoma nicht genutzt werden")
+        self._settings.set("consent", f"{CONSENT_VERSION} {dt.datetime.now().isoformat(timespec='seconds')}")
         return {"ok": True}
 
     # ---------- check / send any ELSTER XML ----------

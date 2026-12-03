@@ -32,9 +32,10 @@ try {
     & $Python -m PyInstaller --noconfirm --clean --windowed --name taxsoma `
         --distpath (Join-Path $client "dist") --workpath (Join-Path $work "pyi") --specpath $work `
         --paths $api `
-        --hidden-import vast --hidden-import postfach --hidden-import otto_lib --hidden-import cert_pin `
+        --hidden-import vast --hidden-import postfach --hidden-import otto_lib --hidden-import cert_pin --hidden-import mcp_server --hidden-import tax_calc `
         --collect-submodules webview `
         --add-data "$client\ui;ui" `
+        --add-data "$api\static\datenschutz-steuerverwaltung.txt;ui" `
         --add-data "$($env:ERIC_DIR);eric" `
         @extra `
         taxsoma_client.py

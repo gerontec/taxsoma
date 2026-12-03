@@ -30,10 +30,20 @@ pre { background:var(--bg); border:1px solid var(--line); border-radius:6px; pad
 .ok { color:var(--acc); font-weight:600; } .err { color:var(--err); font-weight:600; } .warn { color:var(--warn); font-weight:600; }
 table { border-collapse:collapse; width:100%; font-size:.92rem; } td { padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
 td:first-child { color:var(--muted); width:34%; }
+#consent { position:fixed; inset:0; background:var(--bg); overflow:auto; padding:20px 24px 40px; display:none; z-index:10; }
+#consent pre { max-height:260px; }
 .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:.8rem; border:1px solid currentColor; }
 </style>
 </head>
 <body>
+<div id="consent">
+  <h1 style="font-size:1.4rem">Bevor Sie taxsoma nutzen</h1>
+  <div class="card"><h2>Datenschutzhinweis durch die Finanzverwaltung</h2><p id="cHinweis"></p></div>
+  <div class="card"><h2>Allgemeine Informationen zur Umsetzung der datenschutzrechtlichen Vorgaben der Artikel 12 bis 14 DSGVO in der Steuerverwaltung</h2><pre id="cInfo"></pre></div>
+  <div class="card"><h2>Datensicherung</h2><p id="cBackup"></p></div>
+  <label style="display:flex;gap:10px;align-items:flex-start;color:var(--fg)"><input type="checkbox" id="cOk" style="width:auto;margin-top:4px"> Ich habe den Datenschutzhinweis und die Informationen der Steuerverwaltung zur Kenntnis genommen.</label>
+  <button id="cGo" disabled>Weiter</button>
+</div>
 <header><h1>taxsoma</h1><span id="hdr">wird geladen …</span></header>
 <nav>
   <button data-tab="set" class="on">Einstellungen</button>
@@ -242,8 +252,17 @@ async function loadQueue() {
 $('mcpCopy').onclick = () => { navigator.clipboard.writeText($('mcpCfg').textContent).then(() => { $('mcpCopy').textContent = 'Kopiert'; }, () => {}); };
 document.querySelector('nav [data-tab=xml]').addEventListener('click', loadQueue);
 
+async function consentGate() {
+  const n = await api.notices();
+  if (!n.ok || n.consented) return;
+  $('cHinweis').textContent = '„' + n.hinweis + '“'; $('cInfo').textContent = n.information; $('cBackup').textContent = n.datensicherung;
+  $('consent').style.display = 'block';
+  $('cOk').onchange = () => { $('cGo').disabled = !$('cOk').checked; };
+  await new Promise(done => { $('cGo').onclick = async () => { const r = await api.set_consent(true); if (r.ok) { $('consent').style.display = 'none'; done(); } }; });
+}
+
 window.addEventListener('pywebviewready', async () => {
-  api = window.pywebview.api; await refresh(); loadQueue();
+  api = window.pywebview.api; await consentGate(); await refresh(); loadQueue();
   const c = await api.mcp_config(); if (c.ok) $('mcpCfg').textContent = c.config;
 });
 </script>

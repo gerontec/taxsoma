@@ -71,6 +71,10 @@ TOOLS = [
 
 def _call(api, name, a):
     import tax_calc
+    if name != "taxsoma_info" and not api.consented():
+        # ERiC licence § 5: the user confirms the privacy notices before using the software
+        return {"ok": False, "error": "Bitte taxsoma einmal selbst öffnen und die Datenschutzhinweise "
+                                      "bestätigen; danach steht die KI-Schnittstelle zur Verfügung."}
     if name == "taxsoma_info":
         r = api.info()
         r.pop("pin_set", None)  # the agent does not need to know about the password state
