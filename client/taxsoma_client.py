@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.2.1"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -118,7 +118,7 @@ def tag_text(xml, tag):
 
 
 class Settings:
-    KEYS = ("eric_dir", "cert", "out_dir", "consent", "absender")
+    KEYS = ("eric_dir", "cert", "out_dir", "consent", "absender", "auto_update")
 
     def __init__(self):
         self.path = os.path.join(config_dir(), "settings.json")
@@ -177,6 +177,9 @@ class Api:
         self._pin_cert = None
         self._lock = threading.Lock()
         self._window = None
+        self._update_info = None
+        self._update_finish = None  # set when an update is staged; runs after the window closed
+        self._update_state = {"phase": "idle"}
         import scan_receiver
         self._pairing = scan_receiver.Pairing(config_dir(), private_write)
         self._receiver = scan_receiver.Receiver(self._pairing, self._out("scans"))
@@ -246,7 +249,8 @@ class Api:
                 "eric_version": eric_version, "cert": self._settings.get("cert"),
                 "pin_set": bool(self._pin and self._pin_cert == self._settings.get("cert")),
                 "out_dir": self._settings.get("out_dir"), "datenarten": DATENARTEN,
-                "config": self._settings.path, "consented": self.consented()}
+                "config": self._settings.path, "consented": self.consented(),
+                "auto_update": bool(self._settings.get("auto_update"))}
 
     @_wrap
     def choose(self, what):
@@ -734,6 +738,48 @@ class Api:
         private_write(path, full)
         return {"ok": True, "path": path, "check": res, "echt": echt}
 
+    # ---------- updates (GitHub releases) ----------
+    @_wrap
+    def update_check(self):
+        import updater
+        self._update_info = updater.check(APP_VERSION)
+        return dict(self._update_info, ok=True, staged=self._update_finish is not None)
+
+    @_wrap
+    def update_install(self):
+        import updater
+        if self._update_finish is not None:
+            return {"ok": True, "staged": True}
+        info = self._update_info or updater.check(APP_VERSION)
+        if not info.get("newer"):
+            return {"ok": True, "staged": False, "text": "Bereits die neueste Version"}
+        self._update_state = {"phase": "download", "done": 0, "total": (info.get("asset") or {}).get("size") or 0}
+
+        def progress(done, total):
+            self._update_state.update(done=done, total=total)
+        try:
+            self._update_finish = updater.install(info, progress)
+        finally:
+            self._update_state = {"phase": "staged" if self._update_finish else "idle"}
+        return {"ok": True, "staged": True, "version": info["latest"]}
+
+    @_wrap
+    def update_progress(self):
+        return dict(self._update_state, ok=True)
+
+    @_wrap
+    def update_restart(self):
+        """Close the window; main() then finishes the update and starts the new version."""
+        if self._update_finish is None:
+            raise RuntimeError("Kein Update vorbereitet")
+        self._window.destroy()
+        return {"ok": True}
+
+    @_wrap
+    def set_auto_update(self, on):
+        self._settings.set("auto_update", bool(on))
+        return {"ok": True, "auto_update": bool(on)}
+
     # ---------- Erbschaft- und Schenkungsteuer ----------
     @_wrap
     def erbst_relations(self):
@@ -844,6 +890,9 @@ def main(argv):
     api._window = webview.create_window(f"taxsoma {APP_VERSION}", html=page, js_api=api,
                                        width=1000, height=820, min_size=(720, 560))
     webview.start(debug="--debug" in argv, private_mode=True)
+    if api._update_finish is not None:  # staged update: swap folders and start the new version
+        api._receiver.stop()
+        api._update_finish()
 
 
 if __name__ == "__main__":

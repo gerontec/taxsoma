@@ -76,6 +76,14 @@ td:first-child { color:var(--muted); width:34%; }
     <div id="ericOut" class="note"></div>
   </div>
   <div class="card">
+    <h2>Updates</h2>
+    <div id="upState" class="note"></div>
+    <div class="row" style="margin-top:8px"><button class="ghost" id="upCheck">Nach Updates suchen</button><button id="upInstall" style="display:none">Update installieren</button><button id="upRestart" style="display:none">Jetzt neu starten</button></div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--fg);margin-top:10px"><input type="checkbox" id="upAuto" style="width:auto"> Automatisch aktualisieren: beim Start prüfen, neue Version laden und beim Beenden übernehmen</label>
+    <p class="note">Die Suche fragt GitHub (github.com/gerontec/taxsoma) nach der neuesten Version; dabei sieht GitHub Ihre IP-Adresse, sonst wird nichts übertragen. Jedes Paket wird vor der Installation mit seiner SHA-256-Prüfsumme kontrolliert. Einstellungen und Daten bleiben erhalten.</p>
+    <div id="upOut"></div>
+  </div>
+  <div class="card">
     <h2>KI-Assistent verbinden (MCP)</h2>
     <p class="note">Mit einem KI-Abo (z. B. Claude Desktop) kann ein Agent für Sie prüfen, rechnen und Erklärungen vorbereiten. Er bekommt nie Ihr Kennwort und kann nichts senden: vorbereitete Sendungen erscheinen unter „Prüfen &amp; Senden“ und gehen erst nach Ihrer Bestätigung hier hinaus. Diesen Eintrag in die MCP-Konfiguration des KI-Programms übernehmen (Claude Desktop: Einstellungen → Entwickler → Konfiguration bearbeiten):</p>
     <pre id="mcpCfg"></pre>
@@ -324,6 +332,35 @@ $('vRun').onclick = async () => {
   $('vOut').innerHTML = (r.log !== undefined ? `<p class="${r.ok ? 'ok' : 'err'}">${r.new} neue Belege, ${r.errors} Fehler – Ablage ${esc(r.dir)}</p><pre>${esc(r.log)}</pre>` : fail(r));
 };
 
+// ---------- Updates ----------
+async function upShow(r) {
+  if (!r.ok) { $('upOut').innerHTML = fail(r); return; }
+  $('upState').innerHTML = `Installiert: ${esc(r.current)} · neueste: <b>${esc(r.latest)}</b>` + (r.newer ? ' – <span class="ok">Update verfügbar</span>' : ' – aktuell');
+  $('upInstall').style.display = r.newer && r.self_update && !r.staged ? '' : 'none';
+  $('upRestart').style.display = r.staged ? '' : 'none';
+  $('upOut').innerHTML = r.newer ? (r.self_update ? '' : `<p class="note">Bitte das neue Paket laden: <a href="${esc(r.url)}">${esc(r.url)}</a></p>`) + (r.notes ? `<details><summary class="note">Was ist neu</summary><pre>${esc(r.notes)}</pre></details>` : '') : '';
+}
+async function upInstall() {
+  $('upInstall').style.display = 'none';
+  const t = setInterval(async () => { const p = await api.update_progress(); if (p.phase === 'download' && p.total) $('upOut').innerHTML = `<p class="note">Lade … ${Math.round(100 * p.done / p.total)} %</p>`; }, 700);
+  const r = await call($('upCheck'), () => api.update_install());
+  clearInterval(t);
+  if (!r.ok) { $('upOut').innerHTML = fail(r); $('upInstall').style.display = ''; return; }
+  if (r.staged) { $('upRestart').style.display = ''; $('upOut').innerHTML = `<p class="ok">Version ${esc(r.version || '')} ist bereit und wird beim Beenden übernommen – oder jetzt neu starten.</p>`; }
+  else $('upOut').innerHTML = `<p class="note">${esc(r.text || '')}</p>`;
+}
+$('upCheck').onclick = async () => upShow(await call($('upCheck'), () => api.update_check()));
+$('upInstall').onclick = upInstall;
+$('upRestart').onclick = () => api.update_restart();
+$('upAuto').onchange = () => api.set_auto_update($('upAuto').checked);
+async function upAutoStart() {
+  $('upAuto').checked = !!info.auto_update;
+  $('upState').textContent = `Installiert: ${info.app_version}`;
+  if (!info.auto_update) return;
+  const r = await api.update_check(); await upShow(r);
+  if (r.ok && r.newer && r.self_update) upInstall();
+}
+
 // ---------- Schenkung & Erbschaft ----------
 const num = id => { const v = $(id).value.replace(/\./g, '').replace(',', '.').trim(); return v === '' ? 0 : Number(v); };
 const eur = v => Number(v).toLocaleString('de-DE', {maximumFractionDigits: 0}) + ' €';
@@ -513,7 +550,7 @@ async function consentGate() {
 }
 
 window.addEventListener('pywebviewready', async () => {
-  api = window.pywebview.api; await consentGate(); await refresh(); loadQueue();
+  api = window.pywebview.api; await consentGate(); await refresh(); loadQueue(); upAutoStart();
   const c = await api.mcp_config(); if (c.ok) $('mcpCfg').textContent = c.config;
 });
 </script>
