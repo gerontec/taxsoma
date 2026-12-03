@@ -14,7 +14,7 @@ Texterkennung Deutsch auf dem Handy) → an den Nutzer selbst:
 Kein Server von taxsoma ist beteiligt, keine Google-Dienste nötig (läuft auch auf GrapheneOS).
 Android 13+ (arm64).
 
-## Bauen
+## Bauen (kein Play-Store-Vertrieb, kein fertiges APK)
 
 ```sh
 scanner/build.sh            # lädt Tesseract4Android 4.9.0 + deu.traineddata (SHA-256 geprüft)
