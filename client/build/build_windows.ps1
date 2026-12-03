@@ -32,7 +32,7 @@ try {
     & $Python -m PyInstaller --noconfirm --clean --windowed --name taxsoma `
         --distpath (Join-Path $client "dist") --workpath (Join-Path $work "pyi") --specpath $work `
         --paths $api `
-        --hidden-import vast --hidden-import postfach --hidden-import otto_lib --hidden-import cert_pin --hidden-import mcp_server --hidden-import tax_calc --hidden-import scan_receiver --hidden-import segno --hidden-import updater --hidden-import erbst_calc --hidden-import schenkung_xml --hidden-import nachricht --hidden-import postfach `
+        --hidden-import vast --hidden-import postfach --hidden-import otto_lib --hidden-import cert_pin --hidden-import mcp_server --hidden-import tax_calc --hidden-import scan_receiver --hidden-import segno --hidden-import updater --hidden-import vast_import --hidden-import erbst_calc --hidden-import schenkung_xml --hidden-import nachricht --hidden-import postfach `
         --collect-submodules webview `
         --add-data "$client\ui;ui" `
         --add-data "$api\static\datenschutz-steuerverwaltung.txt;ui" `

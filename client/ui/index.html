@@ -60,7 +60,7 @@ td:first-child { color:var(--muted); width:34%; }
 <section id="set" class="on">
   <div class="card">
     <h2>Zertifikat</h2>
-    <p class="note">Ihre ELSTER-Zertifikatsdatei (.pfx) und das Kennwort bleiben auf diesem Rechner. taxsoma signiert lokal und sendet direkt an ELSTER; das Kennwort wird nicht gespeichert und beim Beenden vergessen.</p>
+    <p class="note">Ihre ELSTER-Zertifikatsdatei (.pfx) und das Kennwort bleiben auf diesem Rechner. taxsoma signiert lokal und sendet direkt an ELSTER; das Kennwort wird nicht gespeichert und beim Beenden vergessen. Nach der Eingabe fragt taxsoma bei ELSTER nach neuen Belegen (Lohnsteuerbescheinigung, Versicherungen) und übernimmt sie in die Erklärung – abschaltbar unter „Belege abrufen“.</p>
     <label>Zertifikatsdatei</label>
     <div class="row"><input id="cert" readonly placeholder="keine gewählt"><button class="ghost" data-choose="cert">Wählen …</button></div>
     <label for="pin">Kennwort</label>
@@ -152,10 +152,12 @@ td:first-child { color:var(--muted); width:34%; }
 <section id="vast">
   <div class="card">
     <h2>Belege abrufen (vorausgefüllte Steuererklärung)</h2>
-    <p class="note">Lohnsteuerbescheinigungen, Renten-, Kranken- und Pflegeversicherungsdaten, die ELSTER zu einer Steuer-ID vorliegen. Bereits abgerufene Belege werden nicht erneut geholt.</p>
-    <label for="vIds">Steuer-ID(s), mit Komma getrennt</label><input id="vIds" inputmode="numeric">
+    <p class="note">Lohnsteuerbescheinigungen, Renten-, Kranken- und Pflegeversicherungsdaten, die ELSTER zu einer Steuer-ID vorliegen. Bereits abgerufene Belege werden nicht erneut geholt. Neue Belege übernimmt taxsoma sofort in die Steuererklärung des Jahres (Ablage <code>est/estJJJJ.json</code>): leere und elektronisch gelieferte Felder werden gefüllt, jeder Wert mit seiner Quelle. Was Sie selbst eingetragen haben, wird nie überschrieben – weicht der Beleg ab, sehen Sie beides unten.</p>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="vAuto" style="width:auto"> Automatisch: nach Eingabe des Zertifikat-Kennworts neue Belege abrufen und übernehmen (Vorjahr und Vorvorjahr)</label>
+    <div id="vState" class="note" style="margin-top:6px"></div>
+    <label for="vIds">Steuer-ID(s), mit Komma getrennt (leer = zuletzt verwendete)</label><input id="vIds" inputmode="numeric">
     <label for="vYears">Jahre (leer = die zwei letzten)</label><input id="vYears" placeholder="z. B. 2025, 2024">
-    <button id="vRun">Abrufen</button>
+    <div class="row"><button id="vRun">Abrufen und übernehmen</button><button class="ghost" id="vImport">Vorhandene Belege erneut übernehmen</button></div>
     <div id="vOut"></div>
   </div>
 </section>
@@ -218,6 +220,7 @@ td:first-child { color:var(--muted); width:34%; }
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const mtable = rows => '<table>' + rows.map((r, i) => '<tr>' + r.map(c => i ? `<td>${c}</td>` : `<th style="text-align:left">${c}</th>`).join('') + '</tr>').join('') + '</table>';
 const table = rows => '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join('') + '</table>';
 let api, info = {};
 
@@ -253,7 +256,9 @@ document.querySelectorAll('[data-choose]').forEach(b => b.onclick = async () => 
 $('pinBtn').onclick = async () => {
   const r = await call($('pinBtn'), () => api.set_pin($('pin').value));
   $('pin').value = '';
-  $('pinOut').innerHTML = r.ok ? `<p class="ok">Kennwort richtig.</p>` + table([['Inhaber', esc(r.subject)], ['gültig bis', esc(r.valid_to)]]) : fail(r);
+  $('pinOut').innerHTML = r.ok ? `<p class="ok">Kennwort richtig.</p>` + table([['Inhaber', esc(r.subject)], ['gültig bis', esc(r.valid_to)]])
+    + (r.auto_belege && r.auto_belege.started ? '<p class="note">Neue Belege werden im Hintergrund abgerufen und übernommen – Ergebnis unter „Belege abrufen“.</p>' : '') : fail(r);
+  if (r.ok) belegeStatus();
   refresh();
 };
 $('pin').addEventListener('keydown', e => { if (e.key === 'Enter') $('pinBtn').click(); });
@@ -326,11 +331,43 @@ $('gstBuild').onclick = async () => {
 };
 
 // ---------- Belege ----------
+const pName = p => p ? 'Person ' + p : '';
+const bEur = v => typeof v === 'number' ? v.toLocaleString('de-DE', {minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2}) : esc(v);
+function importHtml(imports) {
+  return Object.values(imports || {}).map(i => {
+    const row = x => [esc(`${x.form} ${pName(x.person)}`), esc(x.zeile == null ? '' : 'Z. ' + x.zeile + (x.kz ? ' · Kz ' + x.kz : '')), esc(x.text), bEur(x.beleg)];
+    let h = `<h3>${i.year}: ${i.belege} Belege · ${i.neu.length + i.aktualisiert.length} Felder übernommen · ${i.gleich} unverändert</h3><p class="note">Erklärung: ${esc(i.est)}</p>`;
+    if (i.neu.length + i.aktualisiert.length) h += mtable([['Formular', 'Zeile', 'Feld', 'Betrag laut Beleg']].concat(i.neu.concat(i.aktualisiert).map(row)));
+    if (i.abweichungen.length) h += `<p class="err">Abweichungen – Ihr Eintrag bleibt, bitte prüfen:</p>` + mtable([['Formular', 'Zeile', 'Feld', 'Beleg', 'Ihr Eintrag']].concat(i.abweichungen.map(x => row(x).concat([bEur(x.eigener_wert)])))) ;
+    if (i.hinweise.length) h += `<p class="note">Nicht automatisch übernommen:</p><ul>` + i.hinweise.map(x => `<li>${esc(x.beleg.replace('VaSt_', ''))} ${esc(pName(x.person))}: ${esc(x.text)}${x.betrag != null ? ' – ' + bEur(x.betrag) + ' €' : ''}</li>`).join('') + '</ul>';
+    return h;
+  }).join('') || '<p class="note">Keine Belege für diese Jahre.</p>';
+}
+function belegeShow(r) {
+  if (!r.ok && r.log === undefined) { $('vOut').innerHTML = fail(r); return; }
+  $('vOut').innerHTML = (r.log !== undefined ? `<p class="${r.ok ? 'ok' : 'err'}">${r.new} neue Belege von ELSTER, ${r.errors} Fehler – Ablage ${esc(r.dir)}</p>` : '')
+    + importHtml(r.imports) + (r.log ? `<details><summary class="note">Protokoll</summary><pre>${esc(r.log)}</pre></details>` : '');
+}
 $('vRun').onclick = async () => {
   if (!info.pin_set) { alert('Bitte zuerst unter Einstellungen das Kennwort des Zertifikats eingeben.'); return; }
-  const r = await call($('vRun'), () => api.belege($('vIds').value, $('vYears').value));
-  $('vOut').innerHTML = (r.log !== undefined ? `<p class="${r.ok ? 'ok' : 'err'}">${r.new} neue Belege, ${r.errors} Fehler – Ablage ${esc(r.dir)}</p><pre>${esc(r.log)}</pre>` : fail(r));
+  belegeShow(await call($('vRun'), () => api.belege($('vIds').value, $('vYears').value)));
+  belegeStatus();
 };
+$('vImport').onclick = async () => belegeShow(await call($('vImport'), () => api.belege_import(null)));
+$('vAuto').onchange = () => api.set_auto_belege($('vAuto').checked);
+let belegePoll = null;
+async function belegeStatus() {
+  const s = await api.belege_status();
+  if (!s.ok) return;
+  $('vAuto').checked = !!s.auto_belege;
+  if (!$('vIds').value && s.idnrs && s.idnrs.length) $('vIds').placeholder = s.idnrs.map(i => '…' + i.slice(-4)).join(', ');
+  const st = {idle: '', running: 'Belege werden gerade bei ELSTER abgerufen …', no_idnr: 'Automatischer Abruf: bitte einmal die Steuer-ID(s) eingeben und „Abrufen“ drücken – danach geht es von selbst.',
+    error: 'Automatischer Abruf fehlgeschlagen: ' + (s.error || ''), done: 'Automatisch abgerufen' + (s.result ? `: ${s.result.new} neue Belege` : '')}[s.phase] || '';
+  $('vState').textContent = st;
+  if (s.phase === 'done' && s.result && belegePoll) { belegeShow(s.result); }
+  clearInterval(belegePoll); belegePoll = null;
+  if (s.phase === 'running') belegePoll = setInterval(belegeStatus, 2000);
+}
 
 // ---------- Updates ----------
 async function upShow(r) {
@@ -550,7 +587,7 @@ async function consentGate() {
 }
 
 window.addEventListener('pywebviewready', async () => {
-  api = window.pywebview.api; await consentGate(); await refresh(); loadQueue(); upAutoStart();
+  api = window.pywebview.api; await consentGate(); await refresh(); loadQueue(); upAutoStart(); belegeStatus();
   const c = await api.mcp_config(); if (c.ok) $('mcpCfg').textContent = c.config;
 });
 </script>

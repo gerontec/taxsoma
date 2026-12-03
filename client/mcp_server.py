@@ -36,6 +36,14 @@ TOOLS = [
                            "description": "part of zve that is wages for several years / compensation "
                                           "(Nr. 10 of the wage tax certificate, e.g. working time account "
                                           "paid out after a Störfall, severance): fifth rule § 34 (1) EStG"}}}},
+    {"name": "imported_receipts",
+     "description": "Receipts ELSTER holds for the user (wage tax certificate, health/care insurance, "
+                    "pension contributions, unemployment benefit), as taxsoma took them into the income tax "
+                    "return of a year: booked fields with form, line, Kennzahl, value and source; deviations "
+                    "from values the user typed in; receipts not booked automatically. taxsoma fetches them "
+                    "itself after the user entered the certificate password (the assistant cannot fetch).",
+     "inputSchema": {"type": "object", "required": ["year"], "properties": {
+         "year": {"type": "integer", "description": "tax year, e.g. 2025"}}}},
     {"name": "describe_xml",
      "description": "Read an ELSTER XML file: Datenart, test or real case, manufacturer id, "
                     "whether identical content was already sent.",
@@ -142,6 +150,8 @@ def _call(api, name, a):
     if name == "income_tax":
         return tax_calc.summary(float(a["zve"]), int(a.get("year", 2025)), bool(a.get("joint")),
                                 float(a.get("church_rate", 0)), float(a.get("extraordinary", 0)))
+    if name == "imported_receipts":
+        return api.belege_report(int(a["year"]))
     if name == "describe_xml":
         return api.describe(a["path"])
     if name == "check_xml":

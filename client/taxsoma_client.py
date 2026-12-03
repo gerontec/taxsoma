@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.2.1"
+APP_VERSION = "0.2.2"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -89,9 +89,21 @@ def config_dir():
 def private_write(path, data):
     """Write a file readable only by the user (mode 600 on Unix; Windows: user profile ACLs)."""
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    mode = "wb" if isinstance(data, bytes) else "w"
-    with open(path, mode, **({} if mode == "wb" else {"encoding": "utf-8"})) as f:
-        f.write(data)
+    # write a temporary file and swap it in: a crash or exit while writing never leaves a half file
+    # (a truncated settings.json would lose every setting on the next start)
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    data = data if isinstance(data, bytes) else data.encode("utf-8")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
     if os.name != "nt":
         os.chmod(path, 0o600)
 
@@ -118,7 +130,7 @@ def tag_text(xml, tag):
 
 
 class Settings:
-    KEYS = ("eric_dir", "cert", "out_dir", "consent", "absender", "auto_update")
+    KEYS = ("eric_dir", "cert", "out_dir", "consent", "absender", "auto_update", "auto_belege", "belege_idnrs")
 
     def __init__(self):
         self.path = os.path.join(config_dir(), "settings.json")
@@ -180,6 +192,7 @@ class Api:
         self._update_info = None
         self._update_finish = None  # set when an update is staged; runs after the window closed
         self._update_state = {"phase": "idle"}
+        self._belege_state = {"phase": "idle"}  # automatic Belegabruf after the password was entered
         import scan_receiver
         self._pairing = scan_receiver.Pairing(config_dir(), private_write)
         self._receiver = scan_receiver.Receiver(self._pairing, self._out("scans"))
@@ -250,7 +263,8 @@ class Api:
                 "pin_set": bool(self._pin and self._pin_cert == self._settings.get("cert")),
                 "out_dir": self._settings.get("out_dir"), "datenarten": DATENARTEN,
                 "config": self._settings.path, "consented": self.consented(),
-                "auto_update": bool(self._settings.get("auto_update"))}
+                "auto_update": bool(self._settings.get("auto_update")),
+                "auto_belege": self._auto_belege_on(), "belege_idnrs": self._known_idnrs()}
 
     @_wrap
     def choose(self, what):
@@ -284,10 +298,11 @@ class Api:
             self._pin = self._pin_cert = None
             return {"ok": False, "error": f"Kennwort abgelehnt (rc {rc}): {out[:300]}"}
         self._pin, self._pin_cert = pin, cert
+        auto = self._start_auto_belege()
         holder = tag_text(out, "Signaturzertifikateigenschaften") or ""
         subject = re.search(r"<Subjekt>([^<]+)</Subjekt>", out or "")
         return {"ok": True, "subject": subject.group(1) if subject else holder,
-                "valid_to": tag_text(out, "GueltigBis") or ""}
+                "valid_to": tag_text(out, "GueltigBis") or "", "auto_belege": auto}
 
     @_wrap
     def forget_pin(self):
@@ -820,18 +835,30 @@ class Api:
     def schenkung_build_ui(self, json_path, echt):
         return self.schenkung_build(json_path, bool(echt))
 
-    # ---------- Belegabruf (VaSt) ----------
-    @_wrap
-    def belege(self, idnrs, years):
+    # ---------- Belegabruf (VaSt) and import into the return ----------
+    def _auto_belege_on(self):
+        v = self._settings.data.get("auto_belege")  # raw value: get() turns False into ""
+        return True if v is None else bool(v)  # on unless switched off
+
+    def _known_idnrs(self):
+        """Tax ids of the last fetch, else from the sender data (Brief ans Finanzamt)."""
+        ids = list(self._settings.get("belege_idnrs") or [])
+        a = self._settings.get("absender") or {}
+        for k in ("person_a", "person_b"):
+            i = re.sub(r"\D", "", str((a.get(k) or {}).get("idnr") or ""))
+            if len(i) == 11 and i not in ids:
+                ids.append(i)
+        return ids
+
+    @staticmethod
+    def _default_years():
+        y = dt.date.today().year
+        return [y - 1, y - 2]  # receipts for a year arrive from January of the next year
+
+    def _fetch_and_import(self, ids, yrs):
         import vast
-        if not HERSTELLER_ID:
-            raise RuntimeError("Belegabruf nur mit Hersteller-ID")
+        import vast_import
         cert, pin = self._need_pin()
-        ids = [re.sub(r"\D", "", i) for i in re.split(r"[,\s]+", idnrs or "") if i.strip()]
-        if not ids or any(len(i) != 11 for i in ids):
-            raise ValueError("Steuer-ID: 11 Ziffern, mehrere mit Komma trennen")
-        yrs = [int(y) for y in re.findall(r"\d{4}", years or "")] or \
-            [dt.date.today().year - 1, dt.date.today().year - 2]
         out = self._out("belege")
         log = io.StringIO()
         total = errors = 0
@@ -841,7 +868,88 @@ class Api:
                 for y in yrs:
                     n, err = v.run(i, y)
                     total, errors = total + n, errors + err
-        return {"ok": errors == 0, "new": total, "errors": errors, "dir": out, "log": log.getvalue()}
+        self._settings.set("belege_idnrs", ids)
+        imports = {}
+        for y in yrs:
+            if os.path.isdir(os.path.join(out, str(y))):
+                imports[str(y)] = self._import_summary(
+                    vast_import.run(y, out, self._out("est", f"est{y}.json"), extra_ids=ids))
+        return {"ok": errors == 0, "new": total, "errors": errors, "dir": out, "log": log.getvalue(),
+                "imports": imports}
+
+    @staticmethod
+    def _import_summary(r):
+        return {"year": r["year"], "est": r["est"], "belege": r["belege"], "personen": r["personen"],
+                "neu": r["neu"], "aktualisiert": r["aktualisiert"], "gleich": len(r["gleich"]),
+                "abweichungen": r["abweichungen"], "hinweise": r["hinweise"], "zeitpunkt": r["zeitpunkt"]}
+
+    def _start_auto_belege(self):
+        """After the password was accepted: fetch new receipts and import them, in the background."""
+        if not (HERSTELLER_ID and self._auto_belege_on() and self.consented()):
+            return {"started": False}
+        ids = self._known_idnrs()
+        if not ids:
+            self._belege_state = {"phase": "no_idnr"}
+            return {"started": False, "reason": "no_idnr"}
+        if self._belege_state.get("phase") == "running":
+            return {"started": True}
+        self._belege_state = {"phase": "running", "started": dt.datetime.now().isoformat(timespec="seconds")}
+
+        def work():
+            try:
+                r = self._fetch_and_import(ids, self._default_years())
+                self._belege_state = {"phase": "done", "result": r}
+            except Exception as e:
+                self._belege_state = {"phase": "error", "error": f"{type(e).__name__}: {e}"}
+        threading.Thread(target=work, name="auto-belege", daemon=True).start()
+        return {"started": True}
+
+    @_wrap
+    def belege(self, idnrs, years):
+        if not HERSTELLER_ID:
+            raise RuntimeError("Belegabruf nur mit Hersteller-ID")
+        ids = [re.sub(r"\D", "", i) for i in re.split(r"[,\s]+", idnrs or "") if i.strip()] or self._known_idnrs()
+        if not ids or any(len(i) != 11 for i in ids):
+            raise ValueError("Steuer-ID: 11 Ziffern, mehrere mit Komma trennen")
+        yrs = [int(y) for y in re.findall(r"\d{4}", years or "")] or self._default_years()
+        return self._fetch_and_import(ids, yrs)
+
+    @_wrap
+    def belege_status(self):
+        return dict(self._belege_state, ok=True, auto_belege=self._auto_belege_on(), idnrs=self._known_idnrs())
+
+    @_wrap
+    def set_auto_belege(self, on):
+        self._settings.set("auto_belege", bool(on))
+        return {"ok": True, "auto_belege": bool(on)}
+
+    @_wrap
+    def belege_import(self, year=None):
+        """Import receipts already on disk again (e.g. after editing the return). Without year: all."""
+        import vast_import
+        base = self._out("belege")
+        yrs = [int(year)] if year else sorted(int(d) for d in os.listdir(base) if re.fullmatch(r"\d{4}", d)) \
+            if os.path.isdir(base) else []
+        return {"ok": True, "imports": {str(y): self._import_summary(
+            vast_import.run(y, base, self._out("est", f"est{y}.json"), extra_ids=self._known_idnrs())) for y in yrs}}
+
+    @_wrap
+    def belege_report(self, year):
+        """Last import report of a year plus the booked fields of the return (for the AI assistant)."""
+        y = int(year)
+        rp = self._out("est", f"belegimport{y}.json")
+        if not os.path.exists(rp):
+            return {"ok": False, "error": f"Für {y} wurden noch keine Belege importiert"}
+        with open(rp, encoding="utf-8") as f:
+            report = json.load(f)
+        with open(self._out("est", f"est{y}.json"), encoding="utf-8") as f:
+            est = json.load(f)
+        booked = [{"form": fm["form"], "person": fm.get("person"), "zeile": x.get("line"), "kz": x.get("kz"),
+                   "text": x.get("label"), "wert": x.get("value"), "quelle": x.get("source")}
+                  for fm in est["forms"] for x in fm["fields"] if str(x.get("source", "")).startswith("Belegabruf")]
+        return {"ok": True, "year": y, "est": self._out("est", f"est{y}.json"), "felder": booked,
+                "abweichungen": report.get("abweichungen", []), "hinweise": report.get("hinweise", []),
+                "zeitpunkt": report.get("zeitpunkt")}
 
 
 def ui_path():
