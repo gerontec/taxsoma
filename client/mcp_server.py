@@ -1,0 +1,158 @@
+"""MCP server of the taxsoma desktop client (stdio, JSON-RPC 2.0, one message per line).
+
+  taxsoma --mcp
+
+An AI agent the user already subscribes to (Claude Desktop, Claude Code, other MCP clients)
+starts this process locally and can then check, calculate and prepare ELSTER data.
+
+Safety model:
+  * the agent never gets the certificate password and cannot transmit anything;
+  * request_send only queues a file: the user opens taxsoma, sees the queued item and sends it
+    there with the password (the same confirmation dialog as a manual send);
+  * files are read only from paths the agent names, nothing is uploaded anywhere.
+"""
+import contextlib
+import json
+import os
+import sys
+
+PROTOCOL = "2025-06-18"
+
+TOOLS = [
+    {"name": "taxsoma_info",
+     "description": "Status of the local taxsoma installation: ERiC version, whether sending is "
+                    "possible, storage folder. Call first.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "income_tax",
+     "description": "German income tax for a taxable income (zu versteuerndes Einkommen): "
+                    "§ 32a tariff, solidarity surcharge, church tax, average and marginal rate.",
+     "inputSchema": {"type": "object", "required": ["zve"], "properties": {
+         "zve": {"type": "number", "description": "taxable income in euro"},
+         "year": {"type": "integer", "default": 2025},
+         "joint": {"type": "boolean", "default": False, "description": "joint assessment (Splitting)"},
+         "church_rate": {"type": "number", "default": 0,
+                         "description": "0, 0.08 (Bavaria, Baden-Württemberg) or 0.09"}}}},
+    {"name": "describe_xml",
+     "description": "Read an ELSTER XML file: Datenart, test or real case, manufacturer id, "
+                    "whether identical content was already sent.",
+     "inputSchema": {"type": "object", "required": ["path"], "properties": {
+         "path": {"type": "string", "description": "absolute path of the XML file"}}}},
+    {"name": "check_xml",
+     "description": "Check an ELSTER XML locally with ERiC (schema and, with a TransferHeader, "
+                    "plausibility rules). Nothing is sent.",
+     "inputSchema": {"type": "object", "required": ["path", "datenart"], "properties": {
+         "path": {"type": "string"},
+         "datenart": {"type": "string", "description": "e.g. GrundsteuerBY_2, ESt_2025"}}}},
+    {"name": "grundsteuer_by_units",
+     "description": "List the units (wirtschaftliche Einheiten) in a Bavarian property tax input "
+                    "JSON (format of gst_by_xml.py).",
+     "inputSchema": {"type": "object", "required": ["json_path"], "properties": {
+         "json_path": {"type": "string"}}}},
+    {"name": "grundsteuer_by_build",
+     "description": "Build and check the Bavarian property tax declaration (E88) for one unit; "
+                    "writes the XML to the taxsoma storage folder and returns its path. "
+                    "Nothing is sent.",
+     "inputSchema": {"type": "object", "required": ["json_path", "unit"], "properties": {
+         "json_path": {"type": "string"}, "unit": {"type": "string"},
+         "real_case": {"type": "boolean", "default": False,
+                       "description": "without test marker (only for a later real submission)"}}}},
+    {"name": "list_sent",
+     "description": "Submissions ELSTER accepted for real from this computer (Transferticket, time).",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "request_send",
+     "description": "Queue a checked ELSTER XML for sending. The agent cannot send: the user "
+                    "confirms in the taxsoma window with the certificate password. Tell the user "
+                    "to open taxsoma, tab 'Prüfen & Senden'.",
+     "inputSchema": {"type": "object", "required": ["path", "datenart"], "properties": {
+         "path": {"type": "string"}, "datenart": {"type": "string"},
+         "note": {"type": "string", "description": "short note shown to the user"}}}},
+]
+
+
+def _call(api, name, a):
+    import tax_calc
+    if name == "taxsoma_info":
+        r = api.info()
+        r.pop("pin_set", None)  # the agent does not need to know about the password state
+        return r
+    if name == "income_tax":
+        return tax_calc.summary(float(a["zve"]), int(a.get("year", 2025)), bool(a.get("joint")),
+                                float(a.get("church_rate", 0)))
+    if name == "describe_xml":
+        return api.describe(a["path"])
+    if name == "check_xml":
+        return api.check(a["path"], a["datenart"])
+    if name == "grundsteuer_by_units":
+        return api.gst_units(a["json_path"])
+    if name == "grundsteuer_by_build":
+        return api.gst_build(a["json_path"], a["unit"], bool(a.get("real_case")))
+    if name == "list_sent":
+        return {"ok": True, "sent": api.sent_list()}
+    if name == "request_send":
+        return api.queue_send(a["path"], a["datenart"], a.get("note", ""), source="KI-Agent")
+    raise KeyError(f"unknown tool {name}")
+
+
+def _reply(mid, result=None, error=None):
+    msg = {"jsonrpc": "2.0", "id": mid}
+    if error:
+        msg["error"] = error
+    else:
+        msg["result"] = result
+    out = sys.__stdout__
+    out.write(json.dumps(msg, ensure_ascii=False) + "\n")
+    out.flush()
+
+
+def serve(api, version):
+    """Read JSON-RPC requests from stdin until EOF. Everything else printed goes to stderr."""
+    stdin = sys.stdin
+    for line in stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except ValueError:
+            _reply(None, error={"code": -32700, "message": "parse error"})
+            continue
+        mid, method, params = req.get("id"), req.get("method"), req.get("params") or {}
+        if mid is None:  # notification (e.g. notifications/initialized)
+            continue
+        if method == "initialize":
+            _reply(mid, {"protocolVersion": params.get("protocolVersion") or PROTOCOL,
+                         "capabilities": {"tools": {}},
+                         "serverInfo": {"name": "taxsoma", "version": version},
+                         "instructions": "taxsoma checks and prepares German tax data (ELSTER) "
+                                         "locally. You cannot send: use request_send and ask the "
+                                         "user to confirm in the taxsoma window."})
+        elif method == "ping":
+            _reply(mid, {})
+        elif method == "tools/list":
+            _reply(mid, {"tools": TOOLS})
+        elif method == "tools/call":
+            name, args = params.get("name"), params.get("arguments") or {}
+            try:
+                # library prints (vast, gst_by_xml) must not corrupt the protocol stream
+                with contextlib.redirect_stdout(sys.stderr):
+                    res = _call(api, name, args)
+                is_err = isinstance(res, dict) and res.get("ok") is False
+                if isinstance(res, dict):
+                    res.pop("trace", None)
+                _reply(mid, {"content": [{"type": "text",
+                                          "text": json.dumps(res, ensure_ascii=False, indent=1)}],
+                             "isError": is_err})
+            except Exception as e:
+                _reply(mid, {"content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}],
+                             "isError": True})
+        else:
+            _reply(mid, error={"code": -32601, "message": f"method not found: {method}"})
+
+
+def client_config(exe):
+    """Snippet for claude_desktop_config.json (and other MCP clients)."""
+    return {"mcpServers": {"taxsoma": {"command": exe, "args": ["--mcp"]}}}
+
+
+if __name__ == "__main__":
+    sys.exit("start through taxsoma_client.py --mcp")

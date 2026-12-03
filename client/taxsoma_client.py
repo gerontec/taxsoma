@@ -335,12 +335,73 @@ class Api:
         private_write(base + ".meta.json", json.dumps(
             {"md5": h, "echt": echt, "ok": ok, "rc": rc, "ticket": tk, "datenart": datenart,
              "source": path, "time": dt.datetime.now().isoformat(timespec="seconds")}, indent=1))
+        if ok:  # drop queued requests for this content
+            q = self._queue_dir()
+            for name in (os.listdir(q) if os.path.isdir(q) else []):
+                if name.endswith(".json") and name[16:24] == h[:8]:
+                    os.remove(os.path.join(q, name))
         if os.path.exists(base + ".protokoll.pdf") and os.name != "nt":
             os.chmod(base + ".protokoll.pdf", 0o600)
         return {"ok": ok, "echt": echt, "rc": rc, "ticket": tk,
                 "text": "angenommen" if ok else e.error_text(rc), "result": (out or "")[:4000],
                 "pdf": base + ".protokoll.pdf" if os.path.exists(base + ".protokoll.pdf") else None,
                 "files": base + ".*"}
+
+    # ---------- queue for sends prepared by an AI agent (MCP) ----------
+    def _queue_dir(self):
+        return os.path.join(config_dir(), "queue")
+
+    def sent_list(self):
+        return [dict(v, md5=k) for k, v in sorted(self._sent_before().items(),
+                                                  key=lambda kv: kv[1].get("time") or "")]
+
+    def queue_send(self, path, datenart, note="", source="KI-Agent"):
+        """Only queues: sending needs the user's confirmation and password in the window."""
+        path = os.path.abspath(path)
+        d = self.describe(path)
+        if not d.get("ok"):
+            return d
+        if not d["has_header"]:
+            raise RuntimeError("XML ohne TransferHeader kann nicht gesendet werden")
+        item = {"path": path, "datenart": datenart, "note": str(note)[:300], "source": source,
+                "md5": d["md5"], "echt": not d["testmerker"],
+                "time": dt.datetime.now().isoformat(timespec="seconds")}
+        name = dt.datetime.now().strftime("%Y%m%d_%H%M%S_") + d["md5"][:8] + ".json"
+        private_write(os.path.join(self._queue_dir(), name), json.dumps(item, indent=1, ensure_ascii=False))
+        return {"ok": True, "queued": name, "echt": item["echt"],
+                "next": "Bitte taxsoma öffnen, Reiter 'Prüfen & Senden': dort prüfen und mit dem "
+                        "Zertifikat-Kennwort senden."}
+
+    @_wrap
+    def queue_list(self):
+        d, items = self._queue_dir(), []
+        if os.path.isdir(d):
+            for name in sorted(os.listdir(d)):
+                if name.endswith(".json"):
+                    try:
+                        with open(os.path.join(d, name), encoding="utf-8") as f:
+                            items.append(dict(json.load(f), id=name))
+                    except (OSError, ValueError):
+                        pass
+        return {"ok": True, "items": items}
+
+    @_wrap
+    def queue_remove(self, item_id):
+        if not re.fullmatch(r"[0-9_a-f]+\.json", item_id or ""):
+            raise ValueError("bad id")
+        p = os.path.join(self._queue_dir(), item_id)
+        if os.path.exists(p):
+            os.remove(p)
+        return {"ok": True}
+
+    @_wrap
+    def mcp_config(self):
+        import mcp_server
+        exe = sys.executable if FROZEN else f"{sys.executable} {os.path.abspath(__file__)}"
+        cfg = mcp_server.client_config(sys.executable) if FROZEN else \
+            {"mcpServers": {"taxsoma": {"command": sys.executable,
+                                        "args": [os.path.abspath(__file__), "--mcp"]}}}
+        return {"ok": True, "exe": exe, "config": json.dumps(cfg, indent=2)}
 
     # ---------- Grundsteuer Bayern ----------
     @_wrap
@@ -399,6 +460,10 @@ def ui_path():
 
 def main(argv):
     api = Api()
+    if "--mcp" in argv:
+        import mcp_server
+        mcp_server.serve(api, APP_VERSION)
+        return
     if "--selftest" in argv:
         r = api.info()
         text = json.dumps(r, indent=1, ensure_ascii=False)

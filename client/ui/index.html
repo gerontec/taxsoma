@@ -61,10 +61,20 @@ td:first-child { color:var(--muted); width:34%; }
     <div class="row"><input id="eric_dir" readonly><button class="ghost" data-choose="eric_dir">Wählen …</button></div>
     <div id="ericOut" class="note"></div>
   </div>
+  <div class="card">
+    <h2>KI-Assistent verbinden (MCP)</h2>
+    <p class="note">Mit einem KI-Abo (z. B. Claude Desktop) kann ein Agent für Sie prüfen, rechnen und Erklärungen vorbereiten. Er bekommt nie Ihr Kennwort und kann nichts senden: vorbereitete Sendungen erscheinen unter „Prüfen &amp; Senden“ und gehen erst nach Ihrer Bestätigung hier hinaus. Diesen Eintrag in die MCP-Konfiguration des KI-Programms übernehmen (Claude Desktop: Einstellungen → Entwickler → Konfiguration bearbeiten):</p>
+    <pre id="mcpCfg"></pre>
+    <button class="ghost" id="mcpCopy">Kopieren</button>
+  </div>
   <p class="note" id="about"></p>
 </section>
 
 <section id="xml">
+  <div class="card" id="queueCard" style="display:none">
+    <h2>Vom KI-Agenten vorbereitet</h2>
+    <div id="queue"></div>
+  </div>
   <div class="card">
     <h2>ELSTER-XML prüfen und senden</h2>
     <div class="row"><input id="xmlPath" readonly placeholder="keine Datei"><button class="ghost" id="xmlOpen">Öffnen …</button></div>
@@ -184,7 +194,7 @@ $('xmlSend').onclick = async () => {
   $('xmlOut').innerHTML = `<p class="${r.ok ? 'ok' : 'err'}">${r.ok ? 'Von ELSTER angenommen' : 'Nicht angenommen'}</p>` +
     table([['Transferticket', esc(r.ticket || '–')], ['Art', r.echt ? 'Echtfall' : 'Testfall'], ['Meldung', esc(r.text) + ' (rc ' + r.rc + ')'],
            ['Protokoll (PDF)', esc(r.pdf || '–')], ['Dateien', esc(r.files)]]) + (r.result ? `<pre>${esc(r.result)}</pre>` : '');
-  loadXml(d.path).then(() => {});
+  loadXml(d.path).then(loadQueue);
 };
 
 // ---------- Grundsteuer ----------
@@ -217,7 +227,25 @@ $('vRun').onclick = async () => {
   $('vOut').innerHTML = (r.log !== undefined ? `<p class="${r.ok ? 'ok' : 'err'}">${r.new} neue Belege, ${r.errors} Fehler – Ablage ${esc(r.dir)}</p><pre>${esc(r.log)}</pre>` : fail(r));
 };
 
-window.addEventListener('pywebviewready', () => { api = window.pywebview.api; refresh(); });
+// ---------- KI-Agent ----------
+async function loadQueue() {
+  const r = await api.queue_list();
+  const items = (r.ok && r.items) || [];
+  $('queueCard').style.display = items.length ? '' : 'none';
+  $('queue').innerHTML = items.map((q, i) => `<div style="border-bottom:1px solid var(--line);padding:6px 0">
+      <strong>${esc(q.path.split(/[\\/]/).pop())}</strong> · ${esc(q.datenart)} · ${q.echt ? '<span class="warn">Echtfall</span>' : 'Testfall'} · ${esc(q.time)}
+      ${q.note ? `<div class="note">${esc(q.note)}</div>` : ''}
+      <div class="row"><button class="ghost" data-q="${i}">Öffnen</button><button class="ghost" data-qdel="${esc(q.id)}">Verwerfen</button></div></div>`).join('');
+  $('queue').querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const q = items[+b.dataset.q]; $('xmlArt').value = q.datenart; loadXml(q.path); });
+  $('queue').querySelectorAll('[data-qdel]').forEach(b => b.onclick = async () => { await api.queue_remove(b.dataset.qdel); loadQueue(); });
+}
+$('mcpCopy').onclick = () => { navigator.clipboard.writeText($('mcpCfg').textContent).then(() => { $('mcpCopy').textContent = 'Kopiert'; }, () => {}); };
+document.querySelector('nav [data-tab=xml]').addEventListener('click', loadQueue);
+
+window.addEventListener('pywebviewready', async () => {
+  api = window.pywebview.api; await refresh(); loadQueue();
+  const c = await api.mcp_config(); if (c.ok) $('mcpCfg').textContent = c.config;
+});
 </script>
 </body>
 </html>
