@@ -49,6 +49,7 @@ td:first-child { color:var(--muted); width:34%; }
   <button data-tab="set" class="on">Einstellungen</button>
   <button data-tab="xml">Prüfen &amp; Senden</button>
   <button data-tab="gst">Grundsteuer Bayern</button>
+  <button data-tab="erbst">Schenkung &amp; Erbschaft</button>
   <button data-tab="vast">Belege abrufen</button>
   <button data-tab="scan">Belege vom Handy</button>
   <button data-tab="postfach">Postfach</button>
@@ -108,6 +109,35 @@ td:first-child { color:var(--muted); width:34%; }
     <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="gstEcht" style="width:auto"> Echtfall (ohne Testmerker)</label>
     <button id="gstBuild" disabled>Erzeugen und prüfen</button>
     <div id="gstOut"></div>
+  </div>
+</section>
+
+<section id="erbst">
+  <div class="card">
+    <h2>Schenkung- und Erbschaftsteuer berechnen</h2>
+    <p class="note">Nach dem ErbStG: Steuerklasse und Freibetrag aus dem Verwandtschaftsverhältnis, Versorgungsfreibetrag im Erbfall, Hausrat-Freibeträge, Tarif mit Härteausgleich und Zusammenrechnung mit Vorschenkungen derselben Person aus den letzten 10 Jahren. Werte sind Steuerwerte; Grundstücke und Betriebe brauchen eine eigene Bewertung.</p>
+    <div class="row"><div style="flex:1"><label for="eArt">Art</label><select id="eArt"><option value="schenkung">Schenkung</option><option value="erbschaft">Erbschaft</option></select></div>
+      <div style="flex:2"><label for="eRel">Erwerber ist … des Schenkers/Erblassers</label><select id="eRel"></select></div>
+      <div style="flex:1"><label for="eDatum">Datum</label><input id="eDatum" type="date"></div></div>
+    <div class="row"><div style="flex:1"><label for="eErwerb">Wert des Erwerbs gesamt (€)</label><input id="eErwerb" inputmode="numeric"></div>
+      <div style="flex:1"><label for="eHausrat">davon Hausrat (€)</label><input id="eHausrat" inputmode="numeric"></div>
+      <div style="flex:1"><label for="eBeweg">davon Auto, Schmuck … (€)</label><input id="eBeweg" inputmode="numeric"></div></div>
+    <div class="row"><div style="flex:1"><label for="eSchulden">Schulden/Verbindlichkeiten (€)</label><input id="eSchulden" inputmode="numeric"></div>
+      <div style="flex:1"><label for="eKosten" id="eKostenL">Erwerbsnebenkosten (€)</label><input id="eKosten" inputmode="numeric"></div>
+      <div style="flex:1"><label for="eFrei">sonst steuerfrei, z. B. Familienheim (€)</label><input id="eFrei" inputmode="numeric"></div></div>
+    <div class="row"><div style="flex:1"><label for="eVor">Vorschenkungen derselben Person, 10 Jahre (€)</label><input id="eVor" inputmode="numeric"></div>
+      <div style="flex:1"><label for="eVorSt">darauf gezahlte Steuer (€)</label><input id="eVorSt" inputmode="numeric"></div>
+      <div style="flex:1"><label for="eAlter">Alter des Kindes (Erbfall)</label><input id="eAlter" inputmode="numeric"></div></div>
+    <button id="eCalc">Berechnen</button>
+    <div id="eOut"></div>
+  </div>
+  <div class="card">
+    <h2>Schenkungsteuererklärung (ELSTER)</h2>
+    <p class="note">Schenkungen sind dem Finanzamt binnen 3 Monaten anzuzeigen (§ 30 ErbStG), auch wenn keine Steuer anfällt. Eingabe als JSON-Datei (Format siehe GitHub, schenkung_xml.py), auch von Ihrem KI-Assistenten erstellt. Die XML landet in der Ablage; gesendet wird unter „Prüfen &amp; Senden“. Die Erbschaftsteuererklärung folgt.</p>
+    <div class="row"><input id="eJson" readonly placeholder="keine Datei"><button class="ghost" id="eOpen">Öffnen …</button></div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="eEcht" style="width:auto"> Echtfall (ohne Testmerker)</label>
+    <button id="eBuild" disabled>Erklärung erzeugen und prüfen</button>
+    <div id="eBuildOut"></div>
   </div>
 </section>
 
@@ -292,6 +322,46 @@ $('vRun').onclick = async () => {
   if (!info.pin_set) { alert('Bitte zuerst unter Einstellungen das Kennwort des Zertifikats eingeben.'); return; }
   const r = await call($('vRun'), () => api.belege($('vIds').value, $('vYears').value));
   $('vOut').innerHTML = (r.log !== undefined ? `<p class="${r.ok ? 'ok' : 'err'}">${r.new} neue Belege, ${r.errors} Fehler – Ablage ${esc(r.dir)}</p><pre>${esc(r.log)}</pre>` : fail(r));
+};
+
+// ---------- Schenkung & Erbschaft ----------
+const num = id => { const v = $(id).value.replace(/\./g, '').replace(',', '.').trim(); return v === '' ? 0 : Number(v); };
+const eur = v => Number(v).toLocaleString('de-DE', {maximumFractionDigits: 0}) + ' €';
+async function erbstInit() {
+  const r = await api.erbst_relations();
+  if (r.ok) $('eRel').innerHTML = r.relations.map(([k, t]) => `<option value="${k}"${k === 52 ? ' selected' : ''}>${esc(t)} (${k})</option>`).join('');
+}
+document.querySelector('nav [data-tab=erbst]').addEventListener('click', () => { if (!$('eRel').options.length) erbstInit(); });
+$('eArt').onchange = () => { $('eKostenL').textContent = $('eArt').value === 'erbschaft' ? 'Erbfallkosten (€, mind. Pauschale)' : 'Erwerbsnebenkosten (€)'; };
+function erbstTable(r) {
+  return table(r.schritte.map(x => [x.text, eur(x.betrag)]).concat([
+    ['Bereicherung', eur(r.bereicherung)],
+    ...(r.vorerwerbe_10_jahre ? [['+ Vorerwerbe 10 Jahre', eur(r.vorerwerbe_10_jahre)]] : []),
+    ['− persönlicher Freibetrag (§ 16)', eur(r.persoenlicher_freibetrag)],
+    ...(r.versorgungsfreibetrag ? [['− Versorgungsfreibetrag (§ 17)', eur(r.versorgungsfreibetrag)]] : []),
+    ['steuerpflichtiger Erwerb', eur(r.steuerpflichtiger_erwerb)],
+    [`Steuerklasse ${r.steuerklasse}, Satz ${r.steuersatz_prozent} %`, eur(r.steuer_gesamterwerb)],
+    ...(r.anrechnung_vorerwerbe ? [['− Anrechnung Vorerwerbe (§ 14)', eur(r.anrechnung_vorerwerbe)]] : []),
+    ['Steuer', `<b>${eur(r.steuer)}</b>`]])) + (r.hinweise || []).map(h => `<p class="note">${esc(h)}</p>`).join('');
+}
+$('eCalc').onclick = async () => {
+  const d = {art: $('eArt').value, verwandtschaft: Number($('eRel').value), erwerb: num('eErwerb'), datum: $('eDatum').value || null,
+    hausrat: num('eHausrat'), bewegliches: num('eBeweg'), schulden: num('eSchulden'), steuerfrei: num('eFrei'),
+    alter_erwerber: $('eAlter').value === '' ? null : num('eAlter')};
+  d[$('eArt').value === 'erbschaft' ? 'erbfallkosten' : 'erwerbsnebenkosten'] = num('eKosten');
+  if (num('eVor')) d.vorerwerbe = [{wert: num('eVor'), gezahlte_steuer: num('eVorSt')}];
+  const r = await call($('eCalc'), () => api.erbst_calc(d));
+  $('eOut').innerHTML = r.ok ? erbstTable(r) : fail(r);
+};
+$('eOpen').onclick = async () => { const r = await api.open_file('json'); if (r.ok && r.path) { $('eJson').value = r.path; $('eBuild').disabled = false; } };
+$('eBuild').onclick = async () => {
+  const r = await call($('eBuild'), () => api.schenkung_build_ui($('eJson').value, $('eEcht').checked));
+  if (!r.path) { $('eBuildOut').innerHTML = fail(r); return; }
+  const c = r.check || {};
+  $('eBuildOut').innerHTML = `<p class="${r.ok ? 'ok' : 'err'}">${r.ok ? 'Geprüft: ' + esc(c.text || 'Schema ok') : 'Nicht plausibel'} – ${esc(r.path)}</p>` +
+    (r.ok ? '' : `<pre>${esc(c.plausi || c.schema || '')}</pre>`) + erbstTable(r.steuer) +
+    (r.ok ? '<button id="eToSend">Zu „Prüfen &amp; Senden“</button>' : '');
+  if (r.ok) $('eToSend').onclick = () => { document.querySelector('nav [data-tab=xml]').click(); $('xmlArt').value = r.datenart; loadXml(r.path); };
 };
 
 // ---------- Postfach ----------

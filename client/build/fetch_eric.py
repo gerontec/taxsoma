@@ -30,7 +30,8 @@ UA = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
 JAR_RE = re.compile(r"/ERiC-(\d+(?:\.\d+){2,3})-([A-Za-z0-9_\-]+?)\.jar$")
 # plugins the client uses: property tax Bavaria, income tax, data retrieval (VaSt, mailbox), messages
 PLUGINS = ["commonData", "checkGrundsteuerBY", "checkESt_2024", "checkESt_2025",
-           "checkElsterDatenabholung", "checkVaSt", "checkElsterNachricht"]
+           "checkElsterDatenabholung", "checkVaSt", "checkElsterNachricht",
+           "checkErbschaftsteuer", "checkSchenkungsteuer"]
 
 
 class Page(HTMLParser):

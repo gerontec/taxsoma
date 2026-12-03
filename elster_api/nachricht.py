@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Send a free-text message to the tax office (ElsterNachricht, Datenart SonstigeNachrichten v22).
+"""Send a free-text message to the tax office (ElsterNachricht, Datenart SonstigeNachrichten).
 
-ERiC 44.3.6 ships v21, v22 and v23, but its plugin flags v23 with allowEchtfall = false (real cases
-end in rc 610001019 "Echtfaelle nicht unterstuetzt", checked 01.12.2026); v21/v22 reach the signing
-step. v22 is therefore used. v22 differs from v23: no <Bundesfinanzamtsnummer>, and the spouse needs
-an address. Switch VERSION once a newer ERiC releases v23 for real cases.
+The version follows the loaded ERiC (pick_version): v23 from ERiC 45 on (real cases allowed since
+45.2, attachments anhaenge/simple v4), v22 with ERiC 44 (v23 real cases end there in rc 610001019).
+v22 differs from v23: no <Bundesfinanzamtsnummer>, the spouse needs an address, attachments v3.
 
   ERIC_HERSTELLER_ID=<id> python3 nachricht.py --est-json ~/steuer/est2025.json --cert <file.pfx>
           --betreff "..." --text-file brief.txt [--anhang datei.pdf[=Bezeichnung] ...]
@@ -32,10 +31,28 @@ import cert_pin
 import eric_lib
 
 ELSTER_NS = "http://www.elster.de/elsterxml/schema/v11"
+DATENART = "SonstigeNachrichten"
+# v22: Anhaenge v3, spouse with address. v23: Anhaenge v4, Bundesfinanzamtsnummer, spouse without
+# address; real cases (Echtfall) only from ERiC 45 (release notes 45.2; ERiC 44 plugins reject them
+# with rc 610001019). pick_version() chooses by the loaded checkElsterNachricht plugin.
+SCHEMAS = {"22": {"anhaenge": "3"}, "23": {"anhaenge": "4"}}
 V = "22"
-NS = f"http://finkonsens.de/elster/elsternachricht/sonstigenachrichten/v{V}"
-DATENART, VERSION = "SonstigeNachrichten", f"SonstigeNachrichten_{V}"
-NS_ANH = "http://finkonsens.de/elster/anhaenge/simple/v3"
+
+
+def use_version(v):
+    global V, NS, NS_ANH, VERSION
+    V = v
+    NS = f"http://finkonsens.de/elster/elsternachricht/sonstigenachrichten/v{V}"
+    NS_ANH = f"http://finkonsens.de/elster/anhaenge/simple/v{SCHEMAS[V]['anhaenge']}"
+    VERSION = f"{DATENART}_{V}"
+
+
+def pick_version(eric):
+    use_version("23" if eric_lib.plugin_major(eric, "checkElsterNachricht") >= 45 else "22")
+    return VERSION
+
+
+use_version(V)
 
 
 def el(tag, value):
@@ -67,7 +84,7 @@ def anhaenge(files, email=None):
             data = base64.b64encode(f.read()).decode()
         parts.append("<Anhang>" + el("Dateibezeichnung", bez) + el("Dateityp", "application/pdf")
                      + el("Dateiinhalt", data) + "</Anhang>")
-    return (f'<Anhaenge xmlns="{NS_ANH}" version="3"><Rueckmeldung>'
+    return (f'<Anhaenge xmlns="{NS_ANH}" version="{SCHEMAS[V]["anhaenge"]}"><Rueckmeldung>'
             + el("RueckmeldungGewuenscht", "true") + el("EmailRueckmeldung", email)
             + "</Rueckmeldung>" + "".join(parts) + "</Anhaenge>")
 
@@ -121,6 +138,7 @@ def main():
         sys.exit("Betreff max 99, Text max 15000 characters")
 
     eric = eric_lib.Eric(os.path.expanduser(os.environ.get("ERIC_HOME", "~/eric")))
+    print("Datenart", pick_version(eric))
     cert = os.path.expanduser(args.cert)
     rc, full = eric.create_th(build(eric, est, args.betreff, text, [parse_anhang(a) for a in args.anhang], args.email), datenart=DATENART,
                               verfahren="ElsterNachricht", testmerker=None,

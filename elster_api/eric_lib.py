@@ -15,6 +15,7 @@ The bridge prints one JSON object {"rc", "result", "server"} to stdout.
 import ctypes
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -48,6 +49,16 @@ def client_version():
 
 
 VERSION_CLIENT = client_version()
+
+
+def plugin_major(eric, plugin):
+    """Major version of a loaded ERiC library, e.g. plugin_major(e, "checkElsterNachricht") -> 45;
+    0 if unknown. Datenart versions released for real cases depend on it."""
+    rc, xml = eric.version()
+    for name, ver in re.findall(r"<Name>([^<]*)</Name>\s*<Produktversion>([^<]+)<", xml or ""):
+        if re.sub(r"^lib|\.(so|dll|dylib)$", "", name.lower()) == plugin.lower():
+            return int(ver.split(",")[0])
+    return 0
 
 
 class CryptParams(ctypes.Structure):

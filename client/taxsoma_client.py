@@ -523,6 +523,7 @@ class Api:
         if sum(os.path.getsize(p) for p, _ in files) > 15 * 1024 * 1024:
             raise ValueError("Anhänge zusammen höchstens 15 MB")
         e = self.eric()
+        nachricht.pick_version(e)  # v23 with ERiC 45+, v22 with ERiC 44
         pa = g["person_a"]
         rc, full = e.create_th(nachricht.build(e, {"general": g}, betreff, text, files, email or None),
                                datenart=nachricht.DATENART, verfahren="ElsterNachricht", testmerker=None,
@@ -732,6 +733,46 @@ class Api:
         path = self._out("grundsteuer_by", f"{key}{'' if echt else '_test'}.xml")
         private_write(path, full)
         return {"ok": True, "path": path, "check": res, "echt": echt}
+
+    # ---------- Erbschaft- und Schenkungsteuer ----------
+    @_wrap
+    def erbst_relations(self):
+        import erbst_calc
+        return {"ok": True, "relations": [[k, v[0]] for k, v in sorted(erbst_calc.RELATIONS.items())]}
+
+    @_wrap
+    def erbst_calc(self, d):
+        import erbst_calc
+        return dict(erbst_calc.calc(d), ok=True)
+
+    def schenkung_build(self, data, echt=False):
+        """data: dict or path of a JSON file in the format of schenkung_xml.py. Writes the XML to
+        <daten>/schenkung and checks it; nothing is sent."""
+        import erbst_calc
+        import schenkung_xml
+        if isinstance(data, str):
+            with open(data, encoding="utf-8") as f:
+                data = json.load(f)
+        if echt and not HERSTELLER_ID:
+            raise RuntimeError("Echtfall nur mit Hersteller-ID")
+        full, res = schenkung_xml.generate(self.eric(), data, echt)
+        e = data.get("erwerber") or {}
+        name = re.sub(r"\W+", "_", f"{data.get('zeitpunkt', '')}_{e.get('name', '')}_{e.get('vorname', '')}").strip("_")
+        path = self._out("schenkung", f"{name}{'' if echt else '_test'}.xml")
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        private_write(path, full)
+        g = data.get("gegenstaende") or {}
+        steuer = erbst_calc.calc({"art": "schenkung", "verwandtschaft": e.get("verwandtschaft"),
+                                  "erwerb": schenkung_xml.total_value(data), "datum": data.get("zeitpunkt"),
+                                  "hausrat": g.get("hausrat") or 0, "bewegliches": g.get("bewegliches") or 0,
+                                  "erwerbsnebenkosten": data.get("nebenkosten") or 0,
+                                  "vorerwerbe": [{"wert": v.get("wert") or 0} for v in data.get("vorschenkungen") or []]})
+        return {"ok": bool(res.get("ok")), "path": path, "datenart": schenkung_xml.VERSION, "check": res,
+                "echt": echt, "steuer": steuer}
+
+    @_wrap
+    def schenkung_build_ui(self, json_path, echt):
+        return self.schenkung_build(json_path, bool(echt))
 
     # ---------- Belegabruf (VaSt) ----------
     @_wrap

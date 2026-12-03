@@ -43,7 +43,7 @@ DATENART = "Belegnachreichung"
 # cases end locally in rc 610001019, eric.log "Fuer ElsterNachricht/Belegnachreichung werden
 # Echtfaelle nicht unterstuetzt!", checked 01.12.2026). v24 is therefore the default. v24 differs
 # from v25: no Ordnungsbegriff/Bundesfinanzamtsnummer and Anhaenge v3 (inline content only, no
-# DateiReferenzId, so no Otto). Switch the default once a newer ERiC releases v25 for real cases.
+# DateiReferenzId, so no Otto). The version follows the loaded ERiC (v25 from ERiC 45 on).
 SCHEMAS = {"24": {"anhaenge": "3", "bufa": False, "otto": False},
            "25": {"anhaenge": "4", "bufa": True, "otto": True}}
 V = "24"
@@ -181,11 +181,10 @@ def main():
     ap.add_argument("--text-file", help="UTF-8 explanation, max 15000 characters")
     ap.add_argument("--email-rueckmeldung", help="mail address for the attachment check feedback")
     ap.add_argument("--check-only", action="store_true")
-    ap.add_argument("--version", choices=sorted(SCHEMAS), default=V,
-                    help=f"schema version (default {V}; 25 is not released for real cases in ERiC 44.3.6)")
+    ap.add_argument("--version", choices=sorted(SCHEMAS),
+                    help="schema version (default: 25 with ERiC 45+, real cases released in 45.2; 24 with ERiC 44)")
     ap.add_argument("--out", default="~/steuer/belegnachreichung")
     args = ap.parse_args()
-    use_version(args.version)
     if not os.environ.get("ERIC_HERSTELLER_ID"):
         sys.exit("ERIC_HERSTELLER_ID is required")
     steuerarten = args.steuerart or ["0030"]
@@ -204,6 +203,8 @@ def main():
         est = json.load(f)
 
     eric = eric_lib.Eric(os.path.expanduser(os.environ.get("ERIC_HOME", "~/eric")))
+    use_version(args.version or ("25" if eric_lib.plugin_major(eric, "checkElsterNachricht") >= 45 else "24"))
+    print("Datenart", VERSION)
     lieferant = " ".join(filter(None, (nice(est["general"]["person_a"].get("first_name")),
                                        nice(est["general"]["person_a"].get("name")))))
 

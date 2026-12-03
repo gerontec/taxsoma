@@ -26,15 +26,17 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
+import erbst_calc
 import est_calc
 import grundsteuer_by
 import gst_by_xml
+import schenkung_xml
 import tax_calc
 
 MAX_BODY = 2 * 1024 * 1024
 RATE = int(os.environ.get("TAXSOMA_RATE", "30"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATENARTEN = {"GrundsteuerBY_2", "ESt_2025"}
+DATENARTEN = {"GrundsteuerBY_2", "ESt_2025", "Schenkungsteuer_5"}
 
 DESCRIPTION = """Offene Schnittstelle von **taxsoma** (MIT, [github.com/gerontec/taxsoma](https://github.com/gerontec/taxsoma)):
 Steuer **prüfen und rechnen**, ohne Übermittlung an die Finanzverwaltung. Eingaben werden nur für die
@@ -55,12 +57,15 @@ gesendet wird erst nach Bestätigung durch den Menschen.
 | Belegabruf (vorausgefüllte Steuererklärung) | Belege abrufen | – |
 | Belege vom Handy (E-Mail-Anhang übernehmen, optional WLAN) | Belege vom Handy | `list_scans` |
 | Erklärungen prüfen und senden | Prüfen & Senden | `check_xml`, `request_send` |
+| Schenkung- und Erbschaftsteuer: Rechner und Schenkungsteuererklärung senden | Schenkung & Erbschaft | `inheritance_gift_tax`, `gift_tax_declaration` |
 
 Keine Steuerberatung. ELSTER ist eine Marke des Freistaats Bayern; taxsoma ist kein Produkt der Finanzverwaltung."""
 
 TAGS = [
     {"name": "Einkommensteuer", "description": "Tarif nach § 32a EStG, Solidaritätszuschlag, Kirchensteuer, ganze Veranlagung."},
     {"name": "Grundsteuer Bayern", "description": "Flächenmodell nach BayGrStG und Erklärung E88 als ELSTER-XML (mit Testmerker)."},
+    {"name": "Erbschaft- und Schenkungsteuer", "description": "ErbStG: Steuerklasse, Freibeträge (§§ 16, 17, 13), "
+     "Tarif mit Härteausgleich (§ 19), Zusammenrechnung über 10 Jahre (§ 14); Schenkungsteuererklärung als ELSTER-XML."},
     {"name": "ELSTER-Prüfung", "description": "Prüfung von ELSTER-XML mit ERiC, der Bibliothek der Finanzverwaltung."},
     {"name": "Betrieb", "description": "Zustand des Dienstes."},
 ]
@@ -216,6 +221,57 @@ def grundsteuer_xml(data: dict = Body(..., description="Format wie gst_by_xml.py
     finally:
         _clean_logs()
     return {"check": res, "xml": full, "hinweis": "Testmerker gesetzt; nichts wurde übermittelt."}
+
+
+class ErbStVorerwerb(BaseModel):
+    wert: float = Field(..., ge=0)
+    gezahlte_steuer: float = Field(0, ge=0)
+
+
+class ErbStReq(BaseModel):
+    art: str = Field("schenkung", pattern="^(schenkung|erbschaft)$")
+    verwandtschaft: int = Field(..., ge=49, le=67, description="ELSTER-Schlüssel: 51 Ehegatte, 50 Lebenspartner, 52 Kind, "
+                                "53 Stiefkind, 67 Enkel, 54/55 Kind eines verstorbenen (Stief-)Kindes, 57 Eltern, 59 Geschwister, "
+                                "60 Nichte/Neffe, 63 Schwiegerkind, 62 Schwiegereltern, 64 geschiedener Ehegatte, 65 übrige")
+    erwerb: float = Field(..., ge=0, description="Steuerwert aller erworbenen Gegenstände (inkl. Hausrat)")
+    datum: str | None = Field(None, description="YYYY-MM-DD (Erbfallkostenpauschale ab 2025: 15.000 €)")
+    hausrat: float = Field(0, ge=0)
+    bewegliches: float = Field(0, ge=0, description="andere bewegliche körperliche Gegenstände, z. B. Auto")
+    schulden: float = Field(0, ge=0)
+    erbfallkosten: float = Field(0, ge=0)
+    erwerbsnebenkosten: float = Field(0, ge=0)
+    steuerfrei: float = Field(0, ge=0, description="weitere Befreiungen, z. B. Familienheim § 13 Abs. 1 Nr. 4a-c")
+    alter_erwerber: int | None = Field(None, ge=0, le=120, description="für den Versorgungsfreibetrag von Kindern")
+    versorgungsbezuege_kapitalwert: float = Field(0, ge=0)
+    vorerwerbe: list[ErbStVorerwerb] = Field(default_factory=list, description="Erwerbe vom selben Zuwender in den letzten 10 Jahren")
+
+
+@app.post("/api/erbst/calc", tags=["Erbschaft- und Schenkungsteuer"], summary="Erbschaft- oder Schenkungsteuer berechnen")
+def erbst(r: ErbStReq):
+    try:
+        return erbst_calc.calc(r.model_dump())
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/schenkung/xml", tags=["Erbschaft- und Schenkungsteuer"],
+          summary="Schenkungsteuererklärung als ELSTER-XML erzeugen und prüfen")
+def schenkung_xml_ep(data: dict = Body(..., description="Format wie schenkung_xml.py: finanzamt, zeitpunkt, zuwender, "
+                                       "erwerber (mit verwandtschaft), traeger, bank, gegenstaende, nebenkosten, "
+                                       "vorschenkungen, bemerkungen")):
+    try:
+        full, res = schenkung_xml.generate(eric(), data)
+        calc = erbst_calc.calc({"art": "schenkung", "verwandtschaft": data["erwerber"]["verwandtschaft"],
+                                "erwerb": schenkung_xml.total_value(data), "datum": data.get("zeitpunkt"),
+                                "hausrat": (data.get("gegenstaende") or {}).get("hausrat") or 0,
+                                "bewegliches": (data.get("gegenstaende") or {}).get("bewegliches") or 0,
+                                "erwerbsnebenkosten": data.get("nebenkosten") or 0,
+                                "vorerwerbe": [{"wert": v.get("wert") or 0} for v in data.get("vorschenkungen") or []]})
+    except (KeyError, TypeError, ValueError, RuntimeError) as e:
+        raise HTTPException(422, f"{type(e).__name__}: {e}")
+    finally:
+        _clean_logs()
+    return {"check": res, "steuer": calc, "xml": full, "hinweis": "Testmerker gesetzt; nichts wurde übermittelt."}
 
 
 @app.post("/api/eric/check", tags=["ELSTER-Prüfung"], summary="ELSTER-XML mit ERiC prüfen")

@@ -56,6 +56,36 @@ TOOLS = [
          "json_path": {"type": "string"}, "unit": {"type": "string"},
          "real_case": {"type": "boolean", "default": False,
                        "description": "without test marker (only for a later real submission)"}}}},
+    {"name": "inheritance_gift_tax",
+     "description": "German inheritance or gift tax (ErbStG): tax class, allowances (§§ 16, 17, 13), "
+                    "rates with hardship relief (§ 19), adding up gifts from the same person within 10 years "
+                    "(§ 14). Values are tax values (real estate/business need their own valuation).",
+     "inputSchema": {"type": "object", "required": ["art", "verwandtschaft", "erwerb"], "properties": {
+         "art": {"type": "string", "enum": ["schenkung", "erbschaft"]},
+         "verwandtschaft": {"type": "integer", "description": "ELSTER key 49-67: 51 spouse, 50 registered partner, "
+                            "52 child, 53 stepchild, 67 grandchild, 54/55 child of a deceased (step)child, 57 parents, "
+                            "58 grandparents, 59 sibling, 60 niece/nephew, 61 step-parents, 62 parents-in-law, "
+                            "63 child-in-law, 64 divorced spouse, 49 former partner, 65 other person, 66 legal entity"},
+         "erwerb": {"type": "number", "description": "tax value of everything acquired, incl. household effects"},
+         "datum": {"type": "string", "description": "YYYY-MM-DD"},
+         "hausrat": {"type": "number"}, "bewegliches": {"type": "number"}, "schulden": {"type": "number"},
+         "erbfallkosten": {"type": "number"}, "erwerbsnebenkosten": {"type": "number"},
+         "steuerfrei": {"type": "number", "description": "other exemptions, e.g. family home"},
+         "alter_erwerber": {"type": "integer"}, "versorgungsbezuege_kapitalwert": {"type": "number"},
+         "vorerwerbe": {"type": "array", "items": {"type": "object", "properties": {
+             "wert": {"type": "number"}, "gezahlte_steuer": {"type": "number"}}}}}}},
+    {"name": "gift_tax_declaration",
+     "description": "Build and check the gift tax declaration (Schenkungsteuererklaerung, ELSTER "
+                    "Schenkungsteuer_5) from a JSON object (format: finanzamt, zeitpunkt, zuwender, erwerber "
+                    "with verwandtschaft, traeger, bank, gegenstaende {grundvermoegen{anzahl,gesamtwert}, "
+                    "guthaben[], wertpapiere[], bauspar[], forderungen[], bargeld, edelmetalle, hausrat, "
+                    "bewegliches, rechte}, nebenkosten, vorschenkungen[], bemerkungen; persons: name, vorname, "
+                    "geburtsdatum YYYY-MM-DD, idnr, address{street,house_no,zip,city}). Writes the XML to the "
+                    "taxsoma folder and returns path, check result and the computed tax. Nothing is sent: "
+                    "use request_send with the returned path and datenart for the user to confirm.",
+     "inputSchema": {"type": "object", "required": ["data"], "properties": {
+         "data": {"type": "object"},
+         "real_case": {"type": "boolean", "default": False}}}},
     {"name": "list_sent",
      "description": "Submissions ELSTER accepted for real from this computer (Transferticket, time).",
      "inputSchema": {"type": "object", "properties": {}}},
@@ -116,6 +146,11 @@ def _call(api, name, a):
         return api.gst_units(a["json_path"])
     if name == "grundsteuer_by_build":
         return api.gst_build(a["json_path"], a["unit"], bool(a.get("real_case")))
+    if name == "inheritance_gift_tax":
+        import erbst_calc
+        return dict(erbst_calc.calc(a), ok=True)
+    if name == "gift_tax_declaration":
+        return api.schenkung_build(a["data"], bool(a.get("real_case")))
     if name == "list_sent":
         return {"ok": True, "sent": api.sent_list()}
     if name == "list_scans":
