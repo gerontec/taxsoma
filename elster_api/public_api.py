@@ -164,12 +164,17 @@ class IncomeReq(BaseModel):
     zve: float = Field(..., ge=0, description="zu versteuerndes Einkommen in Euro", examples=[60000])
     joint: bool = False
     church_rate: float = Field(0.0, description="0, 0.08 (BY/BW) oder 0.09")
+    mehrjaehrig: float = Field(0.0, ge=0, description=(
+        "davon Arbeitslohn für mehrere Jahre / Entschädigung (Nr. 10 der Lohnsteuerbescheinigung, "
+        "z. B. Auszahlung eines Arbeitszeit-/Wertguthabens im Störfall, Abfindung): wird mit der "
+        "Fünftelregelung § 34 Abs. 1 EStG besteuert, falls günstiger. Seit 2025 nur noch in der "
+        "Veranlagung, nicht mehr beim Lohnsteuerabzug."), examples=[0])
 
 
 @app.post("/api/tax/income", tags=["Einkommensteuer"], summary="Einkommensteuer für ein zu versteuerndes Einkommen")
 def tax_income(r: IncomeReq):
     try:
-        return tax_calc.summary(r.zve, r.year, r.joint, r.church_rate)
+        return tax_calc.summary(r.zve, r.year, r.joint, r.church_rate, r.mehrjaehrig)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

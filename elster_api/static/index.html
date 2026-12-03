@@ -95,7 +95,9 @@ ul.features { margin:.4em 0 0; padding-left:1.2em; } ul.features li { margin:.25
 <div><label for="e_year">Jahr</label><select id="e_year"><option>2023</option><option>2024</option><option selected>2025</option><option>2026</option></select></div>
 <div><label for="e_joint">Veranlagung</label><select id="e_joint"><option value="0">Einzel</option><option value="1">Zusammen (Splitting)</option></select></div>
 <div><label for="e_kist">Kirchensteuer</label><select id="e_kist"><option value="0">keine</option><option value="0.08">8 % (BY, BW)</option><option value="0.09">9 %</option></select></div>
+<div><label for="e_mehr">davon Arbeitslohn für mehrere Jahre (€)</label><input id="e_mehr" type="number" min="0" value="0"></div>
 </div>
+<p class="note">Arbeitslohn für mehrere Jahre und Entschädigungen (Nr. 10 der Lohnsteuerbescheinigung), z. B. die Auszahlung eines Arbeitszeit- oder Wertguthabens im Störfall oder eine Abfindung: der Betrag ist im zu versteuernden Einkommen enthalten und wird mit der Fünftelregelung (§ 34 Abs. 1 EStG) besteuert, wenn das günstiger ist. Seit 2025 rechnet das nur noch das Finanzamt in der Veranlagung, der Arbeitgeber zieht die volle Lohnsteuer ab – die Differenz kommt mit dem Bescheid zurück.</p>
 <button class="go" data-run="est" disabled>Berechnen</button>
 <div id="est_out"></div>
 </section>
@@ -166,7 +168,7 @@ const runs = {
       + j.warnungen.map(w => `<p class="note">${esc(w)}</p>`).join('');
   },
   async est(out) {
-    const j = await post('/api/tax/income', {year: +val('e_year'), zve: +val('e_zve'), joint: val('e_joint') === '1', church_rate: +val('e_kist')});
+    const j = await post('/api/tax/income', {year: +val('e_year'), zve: +val('e_zve'), joint: val('e_joint') === '1', church_rate: +val('e_kist'), mehrjaehrig: +val('e_mehr')});
     out.innerHTML = table(Object.entries(j).map(([k, v]) => [esc(k), typeof v === 'number' ? eur(v) : esc(v)]));
   },
   async erbst(out) {

@@ -31,7 +31,11 @@ TOOLS = [
          "year": {"type": "integer", "default": 2025},
          "joint": {"type": "boolean", "default": False, "description": "joint assessment (Splitting)"},
          "church_rate": {"type": "number", "default": 0,
-                         "description": "0, 0.08 (Bavaria, Baden-Württemberg) or 0.09"}}}},
+                         "description": "0, 0.08 (Bavaria, Baden-Württemberg) or 0.09"},
+         "extraordinary": {"type": "number", "default": 0,
+                           "description": "part of zve that is wages for several years / compensation "
+                                          "(Nr. 10 of the wage tax certificate, e.g. working time account "
+                                          "paid out after a Störfall, severance): fifth rule § 34 (1) EStG"}}}},
     {"name": "describe_xml",
      "description": "Read an ELSTER XML file: Datenart, test or real case, manufacturer id, "
                     "whether identical content was already sent.",
@@ -137,7 +141,7 @@ def _call(api, name, a):
         return r
     if name == "income_tax":
         return tax_calc.summary(float(a["zve"]), int(a.get("year", 2025)), bool(a.get("joint")),
-                                float(a.get("church_rate", 0)))
+                                float(a.get("church_rate", 0)), float(a.get("extraordinary", 0)))
     if name == "describe_xml":
         return api.describe(a["path"])
     if name == "check_xml":

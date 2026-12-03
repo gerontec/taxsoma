@@ -97,7 +97,7 @@ def calculate(year, data=None):
     inc_a = gross_a - max(wk_a, p["employee_allowance"])
     inc_b = gross_b - max(wk_b, p["employee_allowance"])
     r["income_employment"] = {"A": inc_a, "B": inc_b}
-    extraordinary = d.get("N", "165", "A") - d.get("N", "660", "A")
+    extraordinary = sum(d.get("N", "165", p) - d.get("N", "660", p) for p in ("A", "B"))
 
     # rental income, surplus split as in line 86
     rent = d.get("V", "01")

@@ -112,19 +112,28 @@ def church_tax(est, rate):
     return _cent(est * rate)
 
 
-def summary(zve, year, joint=False, church_rate=0.0):
-    est = income_tax(zve, year, joint)
+def summary(zve, year, joint=False, church_rate=0.0, extraordinary=0.0):
+    """Tax for a taxable income. extraordinary: part of zve taxed with the fifth rule § 34 (1)
+    (wages for several years, e.g. a payout of a working time account after a Störfall,
+    severance; since 2025 only in the assessment, Nr. 10 of the wage tax certificate)."""
+    extraordinary = min(max(extraordinary or 0.0, 0.0), zve)
+    t = tax_extraordinary(zve, year, joint, 0.0, extraordinary)
+    est = t["tax"]
     s = soli(est, year, joint)
     k = church_tax(est, church_rate)
     total = est + s + k
-    return {
+    r = {
         "year": year, "zve": math.floor(zve), "joint": joint,
         "income_tax": est, "soli": s, "church_tax": k,
         "total": round(total, 2),
         "avg_rate": round(est / zve, 4) if zve > 0 else 0.0,
         "marginal_rate": round(income_tax(zve + 100, year, joint) / 100
-                               - est / 100, 4),
+                               - income_tax(zve, year, joint) / 100, 4),
     }
+    if extraordinary:
+        r.update(extraordinary=math.floor(extraordinary), income_tax_without_fifth_rule=t["normal"],
+                 income_tax_fifth_rule=t["fifth_rule"], fifth_rule_saving=t["normal"] - est)
+    return r
 
 
 def severance(zve_other, payment, year, joint=False, church_rate=0.0):
