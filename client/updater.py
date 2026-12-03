@@ -20,6 +20,36 @@ REPO = "gerontec/taxsoma"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 
 
+LOG_NAME = "update.log"
+
+
+def log(msg, conf_dir=None):
+    """Append to <config>/update.log: a windowed program has no console, this is the only trace."""
+    try:
+        import datetime as dt
+        d = conf_dir or _config_dir()
+        with open(os.path.join(d, LOG_NAME), "a", encoding="utf-8") as f:
+            f.write(f"{dt.datetime.now().isoformat(timespec='seconds')} {msg}\n")
+    except OSError:
+        pass
+
+
+def _config_dir():
+    if os.name == "nt":
+        root = os.environ.get("APPDATA") or os.path.expanduser("~")
+    else:
+        root = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    d = os.path.join(root, "taxsoma")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def current_version(app_version):
+    """TAXSOMA_PRETEND_VERSION=0.0.1 makes the program believe it is older: tests the whole update
+    path with a single release."""
+    return os.environ.get("TAXSOMA_PRETEND_VERSION") or app_version
+
+
 def parse(v):
     return tuple(int(x) for x in re.findall(r"\d+", str(v).split("-")[0])[:3]) or (0,)
 
@@ -80,21 +110,44 @@ def download(asset, dest_dir, progress=None):
     return path
 
 
-def windows_swap_script(pid, target, new, old, exe):
-    """PowerShell: wait for taxsoma (pid) to end, move target -> old, new -> target, start exe."""
+def windows_swap_script(pid, target, new, old, exe, logfile=None):
+    """PowerShell: wait for taxsoma (pid) to end, move target -> old, new -> target, start exe.
+    Started right when the update is staged, so it works however taxsoma ends (window closed,
+    'Jetzt neu starten', crash, task manager)."""
     q = lambda s: "'" + s.replace("'", "''") + "'"  # noqa: E731
     base = lambda p: p.rstrip("\\/").replace("/", "\\").split("\\")[-1]  # noqa: E731
+    lg = (f"function L($m) {{ try {{ Add-Content -LiteralPath {q(logfile)} -Value ((Get-Date -Format s) + ' swap: ' + $m) }} catch {{}} }}"
+          if logfile else "function L($m) { }")
     return f"""$ErrorActionPreference = 'Stop'
+{lg}
+L 'waiting for taxsoma (pid {pid}) to end'
 Wait-Process -Id {pid} -ErrorAction SilentlyContinue
+L 'taxsoma ended'
 Start-Sleep -Seconds 1
 Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like ({q(target)} + '*') }} | Stop-Process -Force -ErrorAction SilentlyContinue
-for ($i = 0; $i -lt 20; $i++) {{ try {{ Rename-Item -LiteralPath {q(target)} -NewName {q(base(old))}; break }} catch {{ Start-Sleep -Milliseconds 500 }} }}
-if (Test-Path -LiteralPath {q(target)}) {{ Remove-Item -LiteralPath {q(new)} -Recurse -Force; Start-Process -FilePath {q(exe)}; exit 1 }}
+for ($i = 0; $i -lt 20; $i++) {{ try {{ Rename-Item -LiteralPath {q(target)} -NewName {q(base(old))}; break }} catch {{ L ('rename busy: ' + $_.Exception.Message); Start-Sleep -Milliseconds 500 }} }}
+if (Test-Path -LiteralPath {q(target)}) {{ L 'folder still in use, update dropped'; Remove-Item -LiteralPath {q(new)} -Recurse -Force; Start-Process -FilePath {q(exe)}; exit 1 }}
 Rename-Item -LiteralPath {q(new)} -NewName {q(base(target))}
+L 'folders swapped, starting the new version'
 Start-Process -FilePath {q(exe)}
 Start-Sleep -Seconds 5
 Remove-Item -LiteralPath {q(old)} -Recurse -Force -ErrorAction SilentlyContinue
+L 'done'
 """
+
+
+def _start_detached(cmd):
+    """Start a process that outlives taxsoma, also when taxsoma runs inside a job object (task
+    scheduler, some launchers) that would kill its children: try breaking away from the job first."""
+    base = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED_PROCESS, NEW_PROCESS_GROUP, NO_WINDOW
+    for flags in (base | 0x01000000, base):     # + CREATE_BREAKAWAY_FROM_JOB
+        try:
+            p = subprocess.Popen(cmd, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return p.pid, flags
+        except OSError as e:
+            last = e
+    raise last
 
 
 def install(info, progress=None):
@@ -106,6 +159,7 @@ def install(info, progress=None):
         raise RuntimeError("Kein Paket für dieses System in der neuesten Version")
     target = install_dir()
     work = tempfile.mkdtemp(prefix="taxsoma-update-")
+    log(f"update {info.get('current')} -> {info.get('latest')}: download {info['asset']['name']}")
     pkg = download(info["asset"], work, progress)
     exe = os.path.join(target, os.path.basename(sys.executable))
     if os.name == "nt":
@@ -129,19 +183,27 @@ def install(info, progress=None):
             __import__("shutil").move(inner, new)
         script = os.path.join(work, "swap.ps1")
         with open(script, "w", encoding="utf-8-sig") as f:
-            f.write(windows_swap_script(os.getpid(), target, new, old, exe))
+            f.write(windows_swap_script(os.getpid(), target, new, old, exe,
+                                        os.path.join(_config_dir(), LOG_NAME)))
+        ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell",
+                          "v1.0", "powershell.exe")
+        pid, flags = _start_detached([ps if os.path.exists(ps) else "powershell", "-NoProfile", "-ExecutionPolicy",
+                                      "Bypass", "-WindowStyle", "Hidden", "-File", script])
+        log(f"staged {info.get('latest')} in {new}; swap script pid {pid} (flags {flags:#x}) waits for pid {os.getpid()}")
 
         def finish():
-            flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED, NEW_PROCESS_GROUP, NO_WINDOW
-            subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-                              "-File", script], creationflags=flags, close_fds=True)
+            log("window closed, swap script takes over")
         return finish
 
     # Linux: the installer swaps the folder itself (running files stay valid until exit)
     r = subprocess.run(["sh", pkg, "--quiet", "--", target], capture_output=True, text=True, timeout=600)
     if r.returncode != 0:
+        log(f"installer failed rc {r.returncode}: {(r.stderr or r.stdout)[-300:]}")
         raise RuntimeError(f"Installer fehlgeschlagen: {(r.stderr or r.stdout)[-800:]}")
+    log(f"installed {info.get('latest')} into {target}; restart after exit")
 
     def finish():
-        subprocess.Popen([exe], start_new_session=True, close_fds=True)
+        p = subprocess.Popen([exe], start_new_session=True, close_fds=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log(f"new version started, pid {p.pid}")
     return finish

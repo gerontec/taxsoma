@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.2.2"
+APP_VERSION = "0.2.3"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -757,7 +757,7 @@ class Api:
     @_wrap
     def update_check(self):
         import updater
-        self._update_info = updater.check(APP_VERSION)
+        self._update_info = updater.check(updater.current_version(APP_VERSION))
         return dict(self._update_info, ok=True, staged=self._update_finish is not None)
 
     @_wrap
@@ -765,7 +765,7 @@ class Api:
         import updater
         if self._update_finish is not None:
             return {"ok": True, "staged": True}
-        info = self._update_info or updater.check(APP_VERSION)
+        info = self._update_info or updater.check(updater.current_version(APP_VERSION))
         if not info.get("newer"):
             return {"ok": True, "staged": False, "text": "Bereits die neueste Version"}
         self._update_state = {"phase": "download", "done": 0, "total": (info.get("asset") or {}).get("size") or 0}
@@ -774,6 +774,9 @@ class Api:
             self._update_state.update(done=done, total=total)
         try:
             self._update_finish = updater.install(info, progress)
+        except Exception as e:
+            updater.log(f"install failed: {type(e).__name__}: {e}")
+            raise
         finally:
             self._update_state = {"phase": "staged" if self._update_finish else "idle"}
         return {"ok": True, "staged": True, "version": info["latest"]}
@@ -998,9 +1001,13 @@ def main(argv):
     api._window = webview.create_window(f"taxsoma {APP_VERSION}", html=page, js_api=api,
                                        width=1000, height=820, min_size=(720, 560))
     webview.start(debug="--debug" in argv, private_mode=True)
-    if api._update_finish is not None:  # staged update: swap folders and start the new version
-        api._receiver.stop()
-        api._update_finish()
+    if api._update_finish is not None:  # staged update: Linux restarts here, Windows' swap script waits
+        import updater
+        try:
+            api._receiver.stop()
+            api._update_finish()
+        except Exception as e:  # windowed build: no console, the log is the only trace
+            updater.log(f"finish failed: {type(e).__name__}: {e}")
 
 
 if __name__ == "__main__":
