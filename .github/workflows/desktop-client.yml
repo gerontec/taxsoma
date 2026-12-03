@@ -48,7 +48,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Python packages
-        run: python -m pip install --disable-pip-version-check pywebview pyinstaller lxml requests
+        run: python -m pip install --disable-pip-version-check pywebview pyinstaller lxml requests segno cryptography
       - name: Fetch ERiC (Windows-x86_64, needed plugins only)
         id: eric
         env:
@@ -84,7 +84,7 @@ jobs:
           sudo apt-get install -y -q libgirepository1.0-dev libcairo2-dev pkg-config gir1.2-webkit2-4.1 \
             libwebkit2gtk-4.1-0 makeself xvfb
       - name: Python packages
-        run: python -m pip install --disable-pip-version-check pywebview pyinstaller lxml requests 'PyGObject<3.51' pycairo
+        run: python -m pip install --disable-pip-version-check pywebview pyinstaller lxml requests segno cryptography 'PyGObject<3.51' pycairo
       - name: Fetch ERiC (Linux-x86_64, needed plugins only)
         env:
           ELSTER_DEV_USER: ${{ secrets.ELSTER_DEV_USER }}

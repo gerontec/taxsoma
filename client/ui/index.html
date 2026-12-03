@@ -50,6 +50,7 @@ td:first-child { color:var(--muted); width:34%; }
   <button data-tab="xml">Prüfen &amp; Senden</button>
   <button data-tab="gst">Grundsteuer Bayern</button>
   <button data-tab="vast">Belege abrufen</button>
+  <button data-tab="scan">Belege vom Handy</button>
 </nav>
 <main>
 
@@ -117,6 +118,22 @@ td:first-child { color:var(--muted); width:34%; }
     <button id="vRun">Abrufen</button>
     <div id="vOut"></div>
   </div>
+</section>
+
+<section id="scan">
+  <div class="card">
+    <h2>Belege vom Handy</h2>
+    <p class="note">Mit der Android-App „taxsoma Scanner“ fotografieren Sie Belege; sie werden zu einem PDF mit Texterkennung. Standard: die App schickt das PDF über Ihre Mail-App an Ihre eigene E-Mail-Adresse. Den Anhang speichern und hier mit „PDF übernehmen“ ablegen.</p>
+    <div class="row"><button id="scanImport">PDF übernehmen</button><button class="ghost" id="scanFolder">Ordner öffnen</button></div>
+  </div>
+  <div class="card">
+    <h2>Direkt per WLAN (optional)</h2>
+    <p class="note">Ohne Umweg über die E-Mail: Handy einmal koppeln, dann sendet die App mit „An PC (WLAN)“ direkt hierher, verschlüsselt und nur an diesen Rechner. Empfang nur, solange taxsoma geöffnet ist und beide im selben Netz sind. Windows fragt beim ersten Mal nach der Freigabe für private Netzwerke: bitte erlauben.</p>
+    <div id="scanState"></div>
+    <div class="row" style="margin-top:10px"><button class="ghost" id="scanPair">Handy koppeln</button><button class="ghost" id="scanRenew">Neu koppeln (alte Handys entkoppeln)</button></div>
+    <div id="scanQr" style="margin-top:12px"></div>
+  </div>
+  <div class="card"><h2>Empfangen</h2><div id="scanList" class="note">noch keine</div></div>
 </section>
 
 </main>
@@ -236,6 +253,33 @@ $('vRun').onclick = async () => {
   const r = await call($('vRun'), () => api.belege($('vIds').value, $('vYears').value));
   $('vOut').innerHTML = (r.log !== undefined ? `<p class="${r.ok ? 'ok' : 'err'}">${r.new} neue Belege, ${r.errors} Fehler – Ablage ${esc(r.dir)}</p><pre>${esc(r.log)}</pre>` : fail(r));
 };
+
+// ---------- Belege vom Handy ----------
+async function scanRefresh() {
+  const r = await api.scan_status();
+  if (!r.ok) { $('scanState').innerHTML = fail(r); return; }
+  $('scanState').innerHTML = table([
+    ['Gekoppelt', r.paired ? 'ja' : 'nein'],
+    ['Empfang', r.running ? `<span class="ok">bereit</span> (${esc(r.hosts.join(', '))}, Port ${esc(r.port)})` : (r.error ? `<span class="err">${esc(r.error)}</span>` : 'aus')],
+    ['Ablage', esc(r.dir)]]);
+  $('scanList').innerHTML = r.scans.length ? table(r.scans.map(x => [x.time.replace('T', ' '), `${esc(x.name)} · ${Math.round(x.bytes / 1024)} KB`])) : 'noch keine';
+}
+async function scanPair(renew) {
+  if (renew && !confirm('Neuen Schlüssel erzeugen? Bereits gekoppelte Handys müssen danach neu koppeln.')) return;
+  const r = await call(renew ? $('scanRenew') : $('scanPair'), () => api.scan_pair(renew));
+  $('scanQr').innerHTML = r.ok ? `<img alt="QR-Code zum Koppeln" src="${r.qr}" style="width:260px;height:260px;background:#fff;padding:6px;border-radius:8px"><p class="note">QR-Code mit der Kamera-App des Handys fotografieren und den Link mit „taxsoma Scanner“ öffnen. Oder in der App ⚙ → „Mit PC koppeln“ diesen Text einfügen:</p><input readonly value="${esc(r.uri)}" onclick="this.select()" style="width:100%;font-family:monospace;font-size:12px"><p class="note">Code und Text enthalten einen geheimen Schlüssel: nicht weitergeben.</p>` : fail(r);
+  scanRefresh();
+}
+$('scanPair').onclick = () => scanPair(false);
+$('scanRenew').onclick = () => scanPair(true);
+$('scanFolder').onclick = () => api.open_folder('scans');
+$('scanImport').onclick = async () => {
+  const r = await call($('scanImport'), () => api.scan_import());
+  if (!r.ok) alert(r.error || 'Fehler');
+  scanRefresh();
+};
+document.querySelector('nav [data-tab=scan]').addEventListener('click', scanRefresh);
+setInterval(() => { if ($('scan').classList.contains('on')) scanRefresh(); }, 5000);
 
 // ---------- KI-Agent ----------
 async function loadQueue() {

@@ -52,5 +52,12 @@ Bibliotheken (`.so`) und liegt deshalb neben dem Programm. Für das Fenster nutz
 WebKitGTK 4.1 des Systems (Ubuntu 22.04+, Debian 12+, Fedora, Mint; Paket `libwebkit2gtk-4.1-0`).
 `taxsoma --mcp` für KI-Assistenten läuft auch ohne Fenster.
 
+## Belegscanner für Android
+
+Die App „taxsoma Scanner“ fotografiert Belege als PDF mit Texterkennung und schickt sie per
+E-Mail an Sie selbst (Standard) oder direkt per WLAN an das geöffnete taxsoma (Reiter „Belege vom
+Handy“). Kein Server dazwischen. Quellcode und Bauanleitung: [`scanner/`](../scanner/README.md);
+ein fertiges APK folgt in den Releases.
+
 macOS: aus dem Quellcode starten (`python3 client/taxsoma_client.py`, benötigt `pywebview` und ein
 entpacktes ERiC).

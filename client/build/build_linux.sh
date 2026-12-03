@@ -31,7 +31,7 @@ fi
     --distpath "$client/dist" --workpath "$work/pyi" --specpath "$work" \
     --paths "$api" \
     --hidden-import vast --hidden-import postfach --hidden-import otto_lib --hidden-import cert_pin \
-    --hidden-import mcp_server --hidden-import tax_calc \
+    --hidden-import mcp_server --hidden-import tax_calc --hidden-import scan_receiver --hidden-import segno \
     --collect-submodules webview \
     --hidden-import gi --hidden-import gi.repository.Gtk --hidden-import gi.repository.WebKit2 \
     --add-data "$client/ui:ui" \
@@ -54,7 +54,7 @@ cp "$here/LIESMICH-linux.txt" "$dist/LIESMICH.txt"
 cp "$here/install_linux.sh" "$dist/install.sh"
 chmod +x "$dist/install.sh"
 "$dist/taxsoma" --selftest > "$work/selftest.json" || { cat "$work/selftest.json"; echo "selftest failed" >&2; exit 1; }
-grep -E '"(eric_version|hersteller_id|file_filters_ok)"' "$work/selftest.json"
+grep -E '"(eric_version|hersteller_id|file_filters_ok|scan_ok)"' "$work/selftest.json"
 
 ver=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' "$client/taxsoma_client.py")
 run="$client/dist/taxsoma-$ver-linux-x64.run"

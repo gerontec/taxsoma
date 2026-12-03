@@ -27,13 +27,14 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.1.1"
+APP_VERSION = "0.2.0"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
 FILE_TYPES = {"cert": ["ELSTER Zertifikat (*.pfx;*.p12)", "Alle Dateien (*.*)"],
               "xml": ["ELSTER XML (*.xml)", "Alle Dateien (*.*)"],
-              "json": ["JSON (*.json)", "Alle Dateien (*.*)"]}
+              "json": ["JSON (*.json)", "Alle Dateien (*.*)"],
+              "pdf": ["PDF Beleg (*.pdf)", "Alle Dateien (*.*)"]}
 CONSENT_VERSION = "eric-lizenz-5-v1"  # bump when the notices change: users confirm again
 DATENSCHUTZ_HINWEIS = (
     "Mit dieser Software werden personenbezogene Daten im Sinne des Art. 4 Nr. 1 Datenschutzgrundverordnung "
@@ -176,6 +177,9 @@ class Api:
         self._pin_cert = None
         self._lock = threading.Lock()
         self._window = None
+        import scan_receiver
+        self._pairing = scan_receiver.Pairing(config_dir(), private_write)
+        self._receiver = scan_receiver.Receiver(self._pairing, self._out("scans"))
 
     # ---------- helpers ----------
     def _wrap(fn):  # noqa: N805  decorator inside the class body
@@ -453,6 +457,82 @@ class Api:
                                         "args": [os.path.abspath(__file__), "--mcp"]}}}
         return {"ok": True, "exe": exe, "config": json.dumps(cfg, indent=2)}
 
+    # ---------- receipts from the phone (taxsoma Scanner app) ----------
+    def scans(self):
+        d = self._out("scans")
+        if not os.path.isdir(d):
+            return []
+        out = []
+        for name in sorted(os.listdir(d), reverse=True):
+            if name.lower().endswith(".pdf"):
+                p = os.path.join(d, name)
+                out.append({"name": name, "path": p, "bytes": os.path.getsize(p),
+                            "time": dt.datetime.fromtimestamp(os.path.getmtime(p)).isoformat(timespec="seconds")})
+        return out
+
+    @_wrap
+    def scan_status(self):
+        import scan_receiver
+        self._receiver.out_dir = self._out("scans")
+        return {"ok": True, "paired": self._pairing.exists(), "running": self._receiver.running(),
+                "port": self._receiver.port, "hosts": scan_receiver.lan_addresses(),
+                "error": self._receiver.error if not self._receiver.running() else None,
+                "dir": self._out("scans"), "scans": self.scans()[:50]}
+
+    @_wrap
+    def scan_pair(self, renew=False):
+        """Show the pairing QR code; renew=True makes a new key and token (old phones unpaired)."""
+        import segno
+        if renew or not self._pairing.exists():
+            self._receiver.stop()
+            self._pairing.create()
+        self._receiver.out_dir = self._out("scans")
+        if not self._receiver.start():
+            raise RuntimeError(f"Empfang nicht möglich: {self._receiver.error}")
+        meta = self._pairing.load()
+        uri = self._pairing.uri(meta, self._receiver.port)
+        if not self._pairing.uri(meta).split("?h=")[1].split("&")[0]:
+            raise RuntimeError("Keine Adresse im lokalen Netz gefunden (WLAN/LAN verbunden?)")
+        svg = segno.make(uri, error="m").svg_data_uri(scale=6, border=2)
+        return {"ok": True, "qr": svg, "uri": uri, "hosts": uri.split("?h=")[1].split("&")[0].split(","),
+                "port": self._receiver.port}
+
+    @_wrap
+    def scan_import(self):
+        """Receipts that came by e-mail: copy chosen PDFs into the scans folder."""
+        import shutil
+        import webview
+        consts = getattr(webview, "FileDialog", None)
+        r = self._window.create_file_dialog(consts.OPEN if consts else webview.OPEN_DIALOG,
+                                            allow_multiple=True, file_types=tuple(FILE_TYPES["pdf"]))
+        d = self._out("scans")
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        done = []
+        for src in (r or []):
+            with open(src, "rb") as f:
+                if f.read(5) != b"%PDF-":
+                    raise ValueError(f"kein PDF: {os.path.basename(src)}")
+            dst = os.path.join(d, os.path.basename(src))
+            if os.path.abspath(src) != os.path.abspath(dst):
+                base, n = dst[:-4], 1
+                while os.path.exists(dst):
+                    n += 1
+                    dst = f"{base}_{n}.pdf"
+                shutil.copyfile(src, dst)
+            done.append(os.path.basename(dst))
+        return {"ok": True, "imported": done}
+
+    @_wrap
+    def open_folder(self, which="scans"):
+        d = self._out(which)
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        if os.name == "nt":
+            os.startfile(d)  # noqa: S606 (own folder)
+        else:
+            import subprocess
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", d])
+        return {"ok": True}
+
     # ---------- Grundsteuer Bayern ----------
     @_wrap
     def gst_units(self, json_path):
@@ -525,14 +605,25 @@ def main(argv):
         except Exception as e:
             r["ok"] = r["file_filters_ok"] = False
             r["error"] = f"file filter: {e}"
+        try:  # receipt scans from the phone: QR code and TLS certificate must be bundled
+            import segno
+            import scan_receiver
+            from cryptography import x509  # noqa: F401
+            segno.make("taxsoma-scan:1?selftest", error="m").svg_data_uri()
+            r["scan_ok"] = bool(scan_receiver.Pairing)
+        except Exception as e:
+            r["ok"] = r["scan_ok"] = False
+            r["error"] = f"scan receiver: {e}"
         text = json.dumps(r, indent=1, ensure_ascii=False)
         # a windowed Windows build has no console (sys.stdout is None): also write a file
         with open(os.path.join(config_dir(), "selftest.json"), "w", encoding="utf-8") as f:
             f.write(text)
         if sys.stdout:
             print(text)
-        sys.exit(0 if r.get("eric_ok") and r.get("file_filters_ok") else 1)
+        sys.exit(0 if r.get("eric_ok") and r.get("file_filters_ok") and r.get("scan_ok") else 1)
     import webview
+    if api._pairing.exists():
+        api._receiver.start()  # receipts from the paired phone while the window is open
     with open(ui_path(), encoding="utf-8") as f:
         page = f.read()
     # html= instead of a file path: pywebview then starts no local HTTP server (no open port)

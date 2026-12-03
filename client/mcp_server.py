@@ -59,6 +59,10 @@ TOOLS = [
     {"name": "list_sent",
      "description": "Submissions ELSTER accepted for real from this computer (Transferticket, time).",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "list_scans",
+     "description": "Receipts (PDF) the user sent from the taxsoma Scanner app on the phone to this "
+                    "computer: file path, size, time. Newest first.",
+     "inputSchema": {"type": "object", "properties": {}}},
     {"name": "request_send",
      "description": "Queue a checked ELSTER XML for sending. The agent cannot send: the user "
                     "confirms in the taxsoma window with the certificate password. Tell the user "
@@ -92,6 +96,8 @@ def _call(api, name, a):
         return api.gst_build(a["json_path"], a["unit"], bool(a.get("real_case")))
     if name == "list_sent":
         return {"ok": True, "sent": api.sent_list()}
+    if name == "list_scans":
+        return {"ok": True, "scans": api.scans()}
     if name == "request_send":
         return api.queue_send(a["path"], a["datenart"], a.get("note", ""), source="KI-Agent")
     raise KeyError(f"unknown tool {name}")
