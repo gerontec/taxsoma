@@ -1,3 +1,25 @@
+# taxsoma
+
+Steuerdaten prüfen, rechnen und an ELSTER senden: **auf dem eigenen Rechner**, kostenlos und
+quelloffen (MIT). Zertifikatsdatei (.pfx) und Kennwort verlassen den Rechner nie.
+
+| | |
+|---|---|
+| **Windows-Programm** | [Download der neuesten Version](https://github.com/gerontec/taxsoma/releases/latest) · Anleitung in [`bin/`](bin/README.md) |
+| **Webdienst** (nur prüfen und rechnen) | [taxsoma.heissa.de](https://taxsoma.heissa.de/) · API: [Swagger](https://taxsoma.heissa.de/docs) |
+| **KI-Assistent** | `taxsoma --mcp`: ein Agent (z. B. Claude Desktop) prüft und bereitet vor, gesendet wird erst nach Ihrer Bestätigung |
+| **Quellcode** | Desktop-Client [`client/`](client/), ELSTER-Anbindung und Fachlogik [`elster_api/`](elster_api/) |
+
+Funktionen: Grundsteuer Bayern (Erklärung E88), Einkommensteuer-Berechnung, Prüfung beliebiger
+ELSTER-XML mit ERiC, Senden mit eigenem Zertifikat, Abruf der Belege (vorausgefüllte
+Steuererklärung). taxsoma nutzt ERiC, die Bibliothek der Finanzverwaltung; ELSTER ist eine Marke
+des Freistaats Bayern, taxsoma ist kein Produkt der Finanzverwaltung. Keine Steuerberatung.
+
+taxsoma ist aus dem eingestellten erica-Projekt des DigitalService hervorgegangen; dessen
+ursprüngliche Beschreibung folgt.
+
+---
+
 # Steuerlotse Erica service
 
 > **Important**
