@@ -31,11 +31,26 @@ im taxsoma-Fenster. Eintrag für die MCP-Konfiguration (Pfad anpassen):
 
 ## Wie die Pakete entstehen
 
-GitHub Actions (`.github/workflows/windows-client.yml`) baut sie aus diesem Repository: ERiC wird
+GitHub Actions (`.github/workflows/desktop-client.yml`) baut sie aus diesem Repository: ERiC wird
 dabei aus dem ELSTER-Entwicklerbereich geholt und nur als Teil von taxsoma weitergegeben (ERiC-Lizenz
 § 4). Versionen mit einer neuen ERiC erscheinen zuerst als Vorabversion („Pre-release“) und werden
 nach einer Prüfung freigegeben. Die Binärdateien liegen bewusst nicht in diesem Ordner, sondern als
 Anhang der Releases, damit die Git-Historie klein bleibt.
 
-Linux und macOS: aus dem Quellcode starten (`python3 client/taxsoma_client.py`, benötigt
-`pywebview` und ein entpacktes ERiC).
+## Linux (x86_64)
+
+Wie beim NVIDIA-Treiber eine einzige Installationsdatei, ohne root und ohne Python:
+
+```sh
+sh taxsoma-<version>-linux-x64.run      # aus den Assets der neuesten Version
+taxsoma                                 # oder über das Anwendungsmenü
+```
+
+Installiert nach `~/.local/share/taxsoma` (anderer Ort: `sh taxsoma-….run -- /opt/taxsoma`).
+Mitgeliefert werden Python, alle Python-Bibliotheken und ERiC; ERiC gibt es nur als gemeinsame
+Bibliotheken (`.so`) und liegt deshalb neben dem Programm. Für das Fenster nutzt taxsoma GTK 3 und
+WebKitGTK 4.1 des Systems (Ubuntu 22.04+, Debian 12+, Fedora, Mint; Paket `libwebkit2gtk-4.1-0`).
+`taxsoma --mcp` für KI-Assistenten läuft auch ohne Fenster.
+
+macOS: aus dem Quellcode starten (`python3 client/taxsoma_client.py`, benötigt `pywebview` und ein
+entpacktes ERiC).
