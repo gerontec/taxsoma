@@ -10,8 +10,8 @@
 body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 header { display:flex; align-items:baseline; gap:14px; padding:14px 20px 0; }
 header h1 { font-size:1.5rem; margin:0; } header span { color:var(--muted); font-size:.9rem; }
-nav { display:flex; gap:4px; padding:10px 20px 0; border-bottom:1px solid var(--line); }
-nav button { background:none; color:var(--muted); border:1px solid transparent; border-bottom:0; border-radius:8px 8px 0 0; padding:8px 14px; margin:0; }
+nav { display:flex; flex-wrap:wrap; gap:4px; padding:10px 20px 0; border-bottom:1px solid var(--line); }
+nav button { background:none; color:var(--muted); border:1px solid transparent; border-bottom:0; border-radius:8px 8px 0 0; padding:8px 12px; margin:0; }
 nav button.on { background:var(--card); color:var(--fg); border-color:var(--line); margin-bottom:-1px; }
 main { padding:16px 20px 40px; max-width:980px; }
 section { display:none; } section.on { display:block; }
@@ -51,6 +51,8 @@ td:first-child { color:var(--muted); width:34%; }
   <button data-tab="gst">Grundsteuer Bayern</button>
   <button data-tab="vast">Belege abrufen</button>
   <button data-tab="scan">Belege vom Handy</button>
+  <button data-tab="postfach">Postfach</button>
+  <button data-tab="brief">Brief ans Finanzamt</button>
 </nav>
 <main>
 
@@ -117,6 +119,44 @@ td:first-child { color:var(--muted); width:34%; }
     <label for="vYears">Jahre (leer = die zwei letzten)</label><input id="vYears" placeholder="z. B. 2025, 2024">
     <button id="vRun">Abrufen</button>
     <div id="vOut"></div>
+  </div>
+</section>
+
+<section id="postfach">
+  <div class="card">
+    <h2>ELSTER-Postfach</h2>
+    <p class="note">Steuerbescheide, Bescheiddaten und Mitteilungen aus Ihrem eigenen ELSTER-Postfach. ELSTER hält sie nur begrenzt bereit (z. B. 180 Tage), aufbewahren müssen Sie sie Jahre: taxsoma legt jede Bereitstellung dauerhaft in Ihrem Datenordner ab und holt Bekanntes nicht erneut. Nur lesend: bei ELSTER bleibt alles unverändert im Postfach.</p>
+    <label for="pfVon">Nur ab Datum (leer = alles Verfügbare)</label><input id="pfVon" type="date">
+    <div class="row"><button id="pfRun">Postfach abholen</button><button class="ghost" id="pfFolder">Ordner öffnen</button></div>
+    <div id="pfOut"></div>
+  </div>
+  <div class="card"><h2>Archiv</h2><div id="pfList" class="note">noch nichts abgeholt</div></div>
+</section>
+
+<section id="brief">
+  <div class="card">
+    <h2>Brief an das Finanzamt</h2>
+    <p class="note">Formlose Nachricht über ELSTER („Sonstige Nachricht“), auf Wunsch mit PDF-Anhängen, z. B. Belegen vom Handy. Das Finanzamt erhält sie wie einen Brief; Sie bekommen ein Übertragungsprotokoll und bei Anhängen eine Eingangsbestätigung per E-Mail.</p>
+    <details id="bAbs"><summary><b>Absender</b> <span id="bAbsSum" class="note"></span></summary>
+      <div class="row"><div style="flex:2"><label for="bStnr">Steuernummer (wie auf dem Bescheid)</label><input id="bStnr" placeholder="123/456/78901"></div>
+        <div style="flex:1"><label for="bBufa">Finanzamtsnummer</label><input id="bBufa" inputmode="numeric" placeholder="4 Ziffern"></div></div>
+      <div class="row"><div style="flex:1"><label for="bAId">Steuer-ID</label><input id="bAId" inputmode="numeric"></div>
+        <div style="flex:1"><label for="bAVn">Vorname</label><input id="bAVn"></div><div style="flex:1"><label for="bANn">Name</label><input id="bANn"></div></div>
+      <div class="row"><div style="flex:1"><label for="bBId">Ehegatte: Steuer-ID (optional)</label><input id="bBId" inputmode="numeric"></div>
+        <div style="flex:1"><label for="bBVn">Vorname</label><input id="bBVn"></div><div style="flex:1"><label for="bBNn">Name</label><input id="bBNn"></div></div>
+      <div class="row"><div style="flex:3"><label for="bStr">Straße</label><input id="bStr"></div><div style="flex:1"><label for="bHnr">Nr.</label><input id="bHnr"></div></div>
+      <div class="row"><div style="flex:1"><label for="bPlz">PLZ</label><input id="bPlz" inputmode="numeric"></div><div style="flex:3"><label for="bOrt">Ort</label><input id="bOrt"></div></div>
+      <div class="row" style="margin-top:10px"><button id="bAbsSave">Absender speichern</button><button class="ghost" id="bAbsEst">Aus estYYYY.json übernehmen …</button></div>
+      <div id="bAbsOut"></div>
+    </details>
+    <label for="bBetreff">Betreff</label><input id="bBetreff" maxlength="99">
+    <label for="bText">Text <span id="bCount" class="note"></span></label><textarea id="bText" rows="12" maxlength="15000"></textarea>
+    <label>Anhänge (PDF, zusammen höchstens 15 MB)</label>
+    <div id="bFiles" class="note">keine</div>
+    <div class="row"><button class="ghost" id="bAddFile">PDF hinzufügen …</button><select id="bScan"><option value="">Beleg vom Handy hinzufügen …</option></select></div>
+    <label for="bMail">E-Mail für die Eingangsbestätigung (Pflicht bei Anhängen)</label><input id="bMail" type="email">
+    <div class="row" style="margin-top:10px"><button id="bCheck">Prüfen</button><button class="danger" id="bSend" disabled>Senden …</button></div>
+    <div id="bOut"></div>
   </div>
 </section>
 
@@ -253,6 +293,103 @@ $('vRun').onclick = async () => {
   const r = await call($('vRun'), () => api.belege($('vIds').value, $('vYears').value));
   $('vOut').innerHTML = (r.log !== undefined ? `<p class="${r.ok ? 'ok' : 'err'}">${r.new} neue Belege, ${r.errors} Fehler – Ablage ${esc(r.dir)}</p><pre>${esc(r.log)}</pre>` : fail(r));
 };
+
+// ---------- Postfach ----------
+const PF_ART = {Bescheid: 'Steuerbescheid', ESB: 'ESt-Bescheiddaten', USB: 'USt-Bescheiddaten', WIdNrVA: 'Wirtschafts-ID', BescheidDaten: 'Bescheiddaten'};
+const pfDate = d => { const m = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(d || ''); return m ? `${m[3]}.${m[2]}.${m[1]}` : (d || ''); };
+function pfRender(items) {
+  if (!items || !items.length) { $('pfList').innerHTML = 'noch nichts abgeholt'; return; }
+  $('pfList').innerHTML = table(items.map(x => {
+    const m = x.meta || {};
+    const when = m.bescheiddatum || m.erstelldatum || (x.archiviert || '').slice(0, 10);
+    const files = x.dateien.map(p => `<button class="ghost" data-open="${esc(p)}" style="padding:2px 8px;margin:2px">${esc(p.split(/[\\/]/).pop().replace(/^[^_]+_[^_]+_/, ''))}</button>`).join('');
+    return [`${PF_ART[x.datenart] || x.datenart} ${x.jahr || ''}`, `${esc(pfDate(when))} ${files}`];
+  }));
+}
+async function pfRefresh() { const r = await api.postfach_list(); if (r.ok) pfRender(r.items); }
+$('pfRun').onclick = async () => {
+  if (!info.pin_set) { alert('Bitte zuerst unter Einstellungen das Kennwort des Zertifikats eingeben.'); return; }
+  const r = await call($('pfRun'), () => api.postfach_fetch($('pfVon').value));
+  if (r.log === undefined) { $('pfOut').innerHTML = fail(r); return; }
+  const kinds = Object.entries(r.kinds || {}).map(([k, n]) => `${k} (${n})`).join(', ') || 'leer';
+  $('pfOut').innerHTML = `<p class="${r.ok ? 'ok' : 'err'}">Postfach: ${esc(kinds)} – ${r.new} neu archiviert, ${r.errors} Fehler</p><details><summary class="note">Protokoll</summary><pre>${esc(r.log)}</pre></details>`;
+  pfRender(r.items);
+};
+$('pfFolder').onclick = () => api.open_folder('postfach');
+$('pfList').addEventListener('click', e => { const p = e.target.dataset && e.target.dataset.open; if (p) api.open_path(p); });
+document.querySelector('nav [data-tab=postfach]').addEventListener('click', pfRefresh);
+
+// ---------- Brief ans Finanzamt ----------
+let bFiles = [], bDraft = null;
+const bFields = {tax_number: 'bStnr', tax_office_bufa: 'bBufa'};
+const bPerson = {person_a: ['bAId', 'bAVn', 'bANn'], person_b: ['bBId', 'bBVn', 'bBNn']};
+const bAddr = {street: 'bStr', house_no: 'bHnr', zip: 'bPlz', city: 'bOrt'};
+function bFill(a) {
+  a = a || {};
+  for (const [k, id] of Object.entries(bFields)) $(id).value = a[k] || '';
+  for (const [k, ids] of Object.entries(bPerson)) { const p = a[k] || {}; [$(ids[0]).value, $(ids[1]).value, $(ids[2]).value] = [p.idnr || '', p.first_name || '', p.name || '']; }
+  for (const [k, id] of Object.entries(bAddr)) $(id).value = (a.address || {})[k] || '';
+  const pa = a.person_a || {};
+  $('bAbsSum').textContent = pa.name ? `${pa.first_name || ''} ${pa.name}, Finanzamt ${a.tax_office_bufa}` : '– bitte einmal eintragen';
+  $('bAbs').open = !pa.name;
+}
+function bRead() {
+  const a = {address: {}};
+  for (const [k, id] of Object.entries(bFields)) a[k] = $(id).value;
+  for (const [k, ids] of Object.entries(bPerson)) a[k] = {idnr: $(ids[0]).value.replace(/\D/g, ''), first_name: $(ids[1]).value, name: $(ids[2]).value};
+  for (const [k, id] of Object.entries(bAddr)) a.address[k] = $(id).value;
+  return a;
+}
+function bRender() {
+  $('bFiles').innerHTML = bFiles.length ? bFiles.map((f, i) => `<div>${esc(f.name)} · ${Math.round(f.bytes / 1024)} KB <button class="ghost" data-del="${i}" style="padding:0 8px">✕</button></div>`).join('') : 'keine';
+  $('bCount').textContent = `${$('bText').value.length} / 15000`;
+}
+function bDirty() { bDraft = null; $('bSend').disabled = true; bRender(); }
+$('bFiles').addEventListener('click', e => { if (e.target.dataset.del !== undefined) { bFiles.splice(+e.target.dataset.del, 1); bDirty(); } });
+['bBetreff', 'bText', 'bMail'].forEach(id => $(id).addEventListener('input', bDirty));
+$('bAddFile').onclick = async () => { const r = await api.brief_anhang(); if (r.ok) { bFiles.push(...r.files); bDirty(); } };
+$('bScan').onchange = () => {
+  const o = $('bScan').selectedOptions[0];
+  if (o && o.value) { bFiles.push({path: o.value, name: o.textContent, bytes: +o.dataset.bytes}); bDirty(); }
+  $('bScan').value = '';
+};
+async function bLoad() {
+  const r = await api.absender_get(); if (r.ok) bFill(r.absender);
+  const s = await api.scan_status();
+  $('bScan').innerHTML = '<option value="">Beleg vom Handy hinzufügen …</option>' +
+    (s.ok ? s.scans.map(x => `<option value="${esc(x.path)}" data-bytes="${x.bytes}">${esc(x.name)}</option>`).join('') : '');
+  bRender();
+}
+$('bAbsSave').onclick = async () => {
+  const r = await call($('bAbsSave'), () => api.absender_set(bRead()));
+  $('bAbsOut').innerHTML = r.ok ? '<p class="ok">Gespeichert (nur auf diesem Rechner)</p>' : fail(r);
+  if (r.ok) bFill(r.absender);
+  bDirty();
+};
+$('bAbsEst').onclick = async () => {
+  const r = await api.absender_from_est(); if (!r.ok) return;
+  const cur = bRead(); bFill(Object.assign(cur, r.absender)); $('bAbs').open = true;
+  $('bAbsOut').innerHTML = '<p class="note">Übernommen – bitte prüfen und „Absender speichern“.</p>';
+};
+$('bCheck').onclick = async () => {
+  const r = await call($('bCheck'), () => api.brief_check($('bBetreff').value, $('bText').value, bFiles.map(f => f.path), $('bMail').value));
+  if (r.rc === undefined) { $('bOut').innerHTML = fail(r); return; }
+  bDraft = r.ok ? r : null;
+  $('bSend').disabled = !r.ok;
+  $('bOut').innerHTML = `<p class="${r.ok ? 'ok' : 'err'}">${r.ok ? 'Geprüft: bereit zum Senden' : 'Nicht plausibel'} – ${esc(r.text)} (rc ${r.rc})</p>` + (r.ok ? '' : `<pre>${esc(r.result)}</pre>`);
+};
+$('bSend').onclick = async () => {
+  if (!bDraft) return;
+  if (!info.pin_set) { alert('Bitte zuerst unter Einstellungen das Kennwort des Zertifikats eingeben.'); return; }
+  const n = bFiles.length;
+  if (!confirm(`Brief jetzt an das Finanzamt senden?\n\nBetreff: ${$('bBetreff').value}\n${n} Anhang/Anhänge\n\nECHTFALL – das Finanzamt bearbeitet ihn.`)) return;
+  const r = await call($('bSend'), () => api.send(bDraft.path, bDraft.datenart, false));
+  if (r.error && r.rc === undefined) { $('bOut').innerHTML = fail(r); return; }
+  $('bOut').innerHTML = `<p class="${r.ok ? 'ok' : 'err'}">${r.ok ? 'Von ELSTER angenommen' : 'Nicht angenommen'}</p>` +
+    table([['Transferticket', esc(r.ticket || '–')], ['Meldung', esc(r.text) + ' (rc ' + r.rc + ')'], ['Protokoll (PDF)', esc(r.pdf || '–')]]);
+  if (r.ok) { bDraft = null; $('bSend').disabled = true; }
+};
+document.querySelector('nav [data-tab=brief]').addEventListener('click', bLoad);
 
 // ---------- Belege vom Handy ----------
 async function scanRefresh() {

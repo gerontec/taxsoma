@@ -35,6 +35,12 @@ anpassen; den fertigen Eintrag zeigt taxsoma unter „Einstellungen“ an):
 Danach Claude Desktop neu starten. taxsoma vorher einmal selbst öffnen und die
 Datenschutzhinweise bestätigen.
 
+Weitere Funktionen
+------------------
+Postfach: Steuerbescheide und Mitteilungen aus dem eigenen ELSTER-Postfach abholen und dauerhaft
+ablegen. Brief ans Finanzamt: formlose Nachricht mit PDF-Anhängen. Belege vom Handy: per E-Mail
+empfangene Beleg-PDFs übernehmen.
+
 Daten
 -----
 Ablage (gesendete Erklärungen, Übertragungsprotokolle, Belege): ~/taxsoma-daten

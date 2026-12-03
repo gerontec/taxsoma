@@ -71,8 +71,9 @@ def safe(name):
 
 
 class Mailbox:
-    def __init__(self, eric, cert, pin, out, check_only):
+    def __init__(self, eric, cert, pin, out, check_only, otto_dir=None):
         self.eric, self.cert, self.pin, self.out, self.check_only = eric, cert, pin, out, check_only
+        self.otto_dir = otto_dir  # folder with the Otto library; default ERIC_HOME or ~/eric
         self.otto = None
 
     def save(self, name, data):
@@ -132,7 +133,7 @@ class Mailbox:
 
     def fetch(self, ref, size):
         if self.otto is None:
-            self.otto = otto_lib.Otto(os.path.expanduser(os.environ.get("ERIC_HOME", "~/eric")))
+            self.otto = otto_lib.Otto(self.otto_dir or os.path.expanduser(os.environ.get("ERIC_HOME", "~/eric")))
         return self.otto.download(ref, size, self.cert, self.pin)
 
     def decrypt(self, raw):

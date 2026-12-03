@@ -63,6 +63,28 @@ TOOLS = [
      "description": "Receipts (PDF) the user sent from the taxsoma Scanner app on the phone to this "
                     "computer: file path, size, time. Newest first.",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "list_postfach",
+     "description": "Documents from the user's own ELSTER mailbox (tax assessments 'Bescheid', "
+                    "assessment data, notices) that taxsoma has archived on this computer: id, Datenart, "
+                    "year, metadata, file paths. Fetching new ones needs the certificate password, so only "
+                    "the user can start it in the taxsoma window (tab 'Postfach'); ask them to if the list "
+                    "looks outdated.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "read_postfach",
+     "description": "Content of one archived mailbox document by id (from list_postfach): XML/TXT "
+                    "files as text (e.g. Bescheiddaten to compare with the declaration), PDFs only "
+                    "by path.",
+     "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
+    {"name": "prepare_letter",
+     "description": "Write a letter to the user's tax office (ELSTER 'Sonstige Nachricht'): subject "
+                    "(max 99 chars), text (max 15000), optional PDF attachments (paths, e.g. from list_scans "
+                    "or list_postfach) and an e-mail for the receipt (required with attachments). The sender "
+                    "comes from the taxsoma settings. taxsoma builds and checks it, then puts it in the queue: "
+                    "it is only sent after the user confirms it in the taxsoma window.",
+     "inputSchema": {"type": "object", "properties": {
+         "subject": {"type": "string"}, "text": {"type": "string"},
+         "attachments": {"type": "array", "items": {"type": "string"}},
+         "email": {"type": "string"}}, "required": ["subject", "text"]}},
     {"name": "request_send",
      "description": "Queue a checked ELSTER XML for sending. The agent cannot send: the user "
                     "confirms in the taxsoma window with the certificate password. Tell the user "
@@ -98,6 +120,16 @@ def _call(api, name, a):
         return {"ok": True, "sent": api.sent_list()}
     if name == "list_scans":
         return {"ok": True, "scans": api.scans()}
+    if name == "list_postfach":
+        return {"ok": True, "items": api.postfach_items()}
+    if name == "read_postfach":
+        return api.postfach_read(a["id"])
+    if name == "prepare_letter":
+        r = api.brief_prepare(a["subject"], a["text"], a.get("attachments") or (), a.get("email", ""))
+        if not r["ok"]:
+            return r
+        q = api.queue_send(r["path"], r["datenart"], f"Brief: {a['subject'][:80]}", source="KI-Agent")
+        return {**r, "queued": q}
     if name == "request_send":
         return api.queue_send(a["path"], a["datenart"], a.get("note", ""), source="KI-Agent")
     raise KeyError(f"unknown tool {name}")

@@ -118,7 +118,7 @@ def tag_text(xml, tag):
 
 
 class Settings:
-    KEYS = ("eric_dir", "cert", "out_dir", "consent")
+    KEYS = ("eric_dir", "cert", "out_dir", "consent", "absender")
 
     def __init__(self):
         self.path = os.path.join(config_dir(), "settings.json")
@@ -456,6 +456,179 @@ class Api:
             {"mcpServers": {"taxsoma": {"command": sys.executable,
                                         "args": [os.path.abspath(__file__), "--mcp"]}}}
         return {"ok": True, "exe": exe, "config": json.dumps(cfg, indent=2)}
+
+    # ---------- Brief an das Finanzamt (ElsterNachricht, SonstigeNachrichten) ----------
+    @_wrap
+    def absender_get(self):
+        return {"ok": True, "absender": self._settings.get("absender") or {}}
+
+    @_wrap
+    def absender_set(self, a):
+        """Sender of letters: tax number as printed, 4-digit tax office number, person(s), address."""
+        def clean(d, keys):
+            return {k: str((d or {}).get(k) or "").strip() for k in keys}
+        a = a or {}
+        out = {"tax_number": str(a.get("tax_number") or "").strip(),
+               "tax_office_bufa": re.sub(r"\D", "", str(a.get("tax_office_bufa") or "")),
+               "person_a": clean(a.get("person_a"), ("idnr", "first_name", "name")),
+               "address": clean(a.get("address"), ("street", "house_no", "zip", "city"))}
+        b = clean(a.get("person_b"), ("idnr", "first_name", "name"))
+        if any(b.values()):
+            out["person_b"] = b
+        if len(out["tax_office_bufa"]) != 4:
+            raise ValueError("Finanzamtsnummer: 4 Ziffern (steht auf dem Steuerbescheid)")
+        for p in [out["person_a"]] + ([out["person_b"]] if "person_b" in out else []):
+            if not re.fullmatch(r"\d{11}", p["idnr"]) or not p["name"]:
+                raise ValueError("Steuer-ID (11 Ziffern) und Name je Person angeben")
+        out["tax_office_land"] = out["tax_office_bufa"][:2]
+        rc, stnr = self.eric().make_elster_stnr(out["tax_number"], out["tax_office_land"], out["tax_office_bufa"])
+        if rc != 0:
+            raise ValueError(f"Steuernummer passt nicht zum Finanzamt {out['tax_office_bufa']}: {stnr[:200]}")
+        self._settings.set("absender", out)
+        return {"ok": True, "absender": out}
+
+    @_wrap
+    def absender_from_est(self):
+        """Take the sender from an estYYYY.json (general/*)."""
+        p = self._dialog("file", FILE_TYPES["json"])
+        if not p:
+            return {"ok": False, "error": "keine Datei gewählt"}
+        with open(p, encoding="utf-8") as f:
+            g = json.load(f).get("general") or {}
+        return {"ok": True, "absender": {k: g.get(k) for k in
+                                          ("tax_number", "tax_office_bufa", "person_a", "person_b", "address") if g.get(k)}}
+
+    def brief_prepare(self, betreff, text, anhaenge=(), email=""):
+        """Build the letter as ELSTER-XML in <daten>/briefe and check it with ERiC (nothing is sent).
+        anhaenge: PDF paths (taxsoma data folder or chosen by the user)."""
+        import nachricht
+        if not HERSTELLER_ID:
+            raise RuntimeError("Briefe nur mit Hersteller-ID")
+        g = self._settings.get("absender")
+        if not g:
+            raise RuntimeError("Absender fehlt: im Reiter „Brief ans Finanzamt“ einmal eintragen")
+        betreff, text = (betreff or "").strip(), (text or "").strip()
+        if not betreff or len(betreff) > 99:
+            raise ValueError("Betreff: 1 bis 99 Zeichen")
+        if not text or len(text) > 15000:
+            raise ValueError("Text: 1 bis 15000 Zeichen")
+        files = []
+        for a in anhaenge or ():
+            path = a if isinstance(a, str) else a.get("path")
+            if not path.lower().endswith(".pdf") or not os.path.isfile(path):
+                raise ValueError(f"Anhang ist kein PDF: {path}")
+            files.append((path, os.path.splitext(os.path.basename(path))[0][:50]))
+        if files and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email or ""):
+            raise ValueError("Mit Anhängen verlangt ELSTER eine E-Mail-Adresse für die Eingangsbestätigung")
+        if sum(os.path.getsize(p) for p, _ in files) > 15 * 1024 * 1024:
+            raise ValueError("Anhänge zusammen höchstens 15 MB")
+        e = self.eric()
+        pa = g["person_a"]
+        rc, full = e.create_th(nachricht.build(e, {"general": g}, betreff, text, files, email or None),
+                               datenart=nachricht.DATENART, verfahren="ElsterNachricht", testmerker=None,
+                               daten_lieferant=" ".join(filter(None, (pa.get("first_name"), pa.get("name")))))
+        if rc != 0:
+            raise RuntimeError(f"EricCreateTH rc={rc}: {full[:500]}")
+        d = self._out("briefe")
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        path = os.path.join(d, dt.datetime.now().strftime("%Y%m%d_%H%M%S_") + re.sub(r"\W+", "_", betreff)[:40] + ".xml")
+        private_write(path, full)
+        rc, out, _ = e.process(full, nachricht.VERSION)
+        ok = rc in (0, ERIC_HINWEISE)
+        return {"ok": ok, "path": path, "datenart": nachricht.VERSION, "rc": rc,
+                "text": "plausibel" if ok else e.error_text(rc), "result": (out or "")[:4000],
+                "anhaenge": [os.path.basename(p) for p, _ in files]}
+
+    @_wrap
+    def brief_check(self, betreff, text, anhaenge=(), email=""):
+        return self.brief_prepare(betreff, text, anhaenge, email)
+
+    @_wrap
+    def brief_anhang(self):
+        import webview
+        consts = getattr(webview, "FileDialog", None)
+        r = self._window.create_file_dialog(consts.OPEN if consts else webview.OPEN_DIALOG,
+                                            allow_multiple=True, file_types=tuple(FILE_TYPES["pdf"]))
+        return {"ok": True, "files": [{"path": p, "name": os.path.basename(p), "bytes": os.path.getsize(p)}
+                                      for p in (r or [])]}
+
+    # ---------- ELSTER-Postfach (Bescheide, Bescheiddaten) ----------
+    @_wrap
+    def postfach_fetch(self, von=""):
+        """Archive every new provision of the own ELSTER mailbox (read only, never confirmed as
+        fetched, so ELSTER keeps offering it until 'verfuegbarbis')."""
+        import tempfile
+        import postfach
+        if not HERSTELLER_ID:
+            raise RuntimeError("Postfach-Abruf nur mit Hersteller-ID")
+        cert, pin = self._need_pin()
+        von = re.sub(r"\D", "", von or "")
+        if von and len(von) != 8:
+            raise ValueError("Datum als JJJJ-MM-TT")
+        root = self._out("postfach")
+        os.makedirs(root, mode=0o700, exist_ok=True)
+        log = io.StringIO()
+        with tempfile.TemporaryDirectory(prefix="taxsoma-postfach-") as work, contextlib.redirect_stdout(log):
+            box = postfach.Mailbox(self.eric(), cert, pin, work, False, otto_dir=self._settings.get("eric_dir"))
+            kinds = box.status(von or None)
+            wanted = [k for k, n in kinds.items() if n]
+            new = errors = 0
+            if wanted:
+                found = box.query(wanted, von or None, 50)
+                new, errors = postfach.archive(box, found, root)
+        return {"ok": errors == 0, "kinds": kinds, "new": new, "errors": errors, "dir": root,
+                "log": log.getvalue(), "items": self.postfach_items()}
+
+    def postfach_items(self):
+        """Archived provisions, newest first: id, Datenart, year, meta, files (absolute paths)."""
+        root = self._out("postfach")
+        path = os.path.join(root, "index.json")
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as f:
+            index = json.load(f)
+        out = []
+        for i, m in index.items():
+            meta = m.get("meta") or {}
+            out.append({"id": i, "datenart": m.get("datenart"), "archiviert": m.get("archiviert"),
+                        "jahr": next((meta[k] for k in ("veranlagungsjahr", "veranlagungszeitraum") if meta.get(k)), ""),
+                        "meta": meta, "dateien": [os.path.join(root, d) for d in m.get("dateien", [])]})
+        return sorted(out, key=lambda x: x["archiviert"] or "", reverse=True)
+
+    @_wrap
+    def postfach_list(self):
+        return {"ok": True, "dir": self._out("postfach"), "items": self.postfach_items()}
+
+    def postfach_read(self, item_id, max_chars=200000):
+        """Text content (XML/TXT) of one archived provision; PDFs are only named (path)."""
+        item = next((x for x in self.postfach_items() if x["id"] == item_id), None)
+        if item is None:
+            raise KeyError(f"keine Bereitstellung {item_id} im Archiv")
+        files = []
+        for p in item["dateien"]:
+            entry = {"path": p, "bytes": os.path.getsize(p) if os.path.exists(p) else None}
+            if p.lower().endswith((".xml", ".txt")) and os.path.exists(p):
+                with open(p, "rb") as f:
+                    raw = f.read(max_chars + 1)
+                entry["text"] = raw[:max_chars].decode("utf-8", "replace")
+                entry["truncated"] = len(raw) > max_chars
+            files.append(entry)
+        return {"ok": True, "id": item_id, "datenart": item["datenart"], "jahr": item["jahr"],
+                "meta": item["meta"], "files": files}
+
+    @_wrap
+    def open_path(self, path):
+        """Open an archived file with the system viewer (only inside the taxsoma data folder)."""
+        base = os.path.realpath(self._settings.get("out_dir"))
+        p = os.path.realpath(path)
+        if not p.startswith(base + os.sep) or not os.path.isfile(p):
+            raise ValueError("nur Dateien aus dem taxsoma-Datenordner")
+        if os.name == "nt":
+            os.startfile(p)  # noqa: S606
+        else:
+            import subprocess
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", p])
+        return {"ok": True}
 
     # ---------- receipts from the phone (taxsoma Scanner app) ----------
     def scans(self):

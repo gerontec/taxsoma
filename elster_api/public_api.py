@@ -46,6 +46,16 @@ Dafür gibt es den taxsoma-Desktop-Client (Windows, Linux, macOS), der lokal sig
 auch eine Schnittstelle für KI-Agenten (MCP, `taxsoma --mcp`): Der Agent prüft, rechnet und bereitet vor,
 gesendet wird erst nach Bestätigung durch den Menschen.
 
+**Nur im Desktop-Client** (Zertifikat nötig, daher nicht in dieser Schnittstelle):
+
+| Funktion | Reiter | KI-Werkzeuge (MCP) |
+|---|---|---|
+| ELSTER-Postfach abholen: Bescheide, Bescheiddaten, Mitteilungen; dauerhaftes Archiv, nur lesend | Postfach | `list_postfach`, `read_postfach` (lesen das Archiv; Abholen startet nur der Mensch) |
+| Brief an das Finanzamt (Sonstige Nachricht) mit PDF-Anhängen | Brief ans Finanzamt | `prepare_letter` (Entwurf wird geprüft und vorgemerkt, Senden bestätigt der Mensch) |
+| Belegabruf (vorausgefüllte Steuererklärung) | Belege abrufen | – |
+| Belege vom Handy (E-Mail-Anhang übernehmen, optional WLAN) | Belege vom Handy | `list_scans` |
+| Erklärungen prüfen und senden | Prüfen & Senden | `check_xml`, `request_send` |
+
 Keine Steuerberatung. ELSTER ist eine Marke des Freistaats Bayern; taxsoma ist kein Produkt der Finanzverwaltung."""
 
 TAGS = [
