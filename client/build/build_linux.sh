@@ -42,8 +42,11 @@ fi
 
 dist="$client/dist/taxsoma"
 # GTK/WebKit come from the system: bundled copies would look for WebKit's helper processes and
-# the system's GTK modules under build-machine paths and break on other distributions
-find "$dist/_internal" -maxdepth 1 \( -name 'libgtk-3*' -o -name 'libgdk-3*' -o -name 'libwebkit2gtk*' \
+# the system's GTK modules under build-machine paths and break on other distributions.
+# libstdc++ too: the frozen app puts _internal on LD_LIBRARY_PATH, WebKitWebProcess inherits it,
+# and the system Mesa needs a newer libstdc++ than the build machine's (GLIBCXX_3.4.30 from
+# Ubuntu 22.04 on a 3.4.33 system) -> "Could not create default EGL display", blank white window.
+find "$dist/_internal" -maxdepth 1 \( -name 'libstdc++*' -o -name 'libgtk-3*' -o -name 'libgdk-3*' -o -name 'libwebkit2gtk*' \
     -o -name 'libjavascriptcoregtk*' -o -name 'libsoup*' -o -name 'libglib-2*' -o -name 'libgobject-2*' \
     -o -name 'libgio-2*' -o -name 'libgmodule-2*' -o -name 'libpango*' -o -name 'libcairo*' \
     -o -name 'libharfbuzz*' -o -name 'libfontconfig*' -o -name 'libfreetype*' -o -name 'libatk*' \
