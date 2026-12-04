@@ -122,6 +122,7 @@ def windows_swap_script(pid, target, new, old, exe, logfile=None):
     # is any process's working directory (taxsoma started by double-click has cwd = its folder)
     return f"""$ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath ([IO.Path]::GetTempPath())
+Remove-Item Env:TAXSOMA_PRETEND_VERSION -ErrorAction SilentlyContinue
 {lg}
 L 'waiting for taxsoma (pid {pid}) to end'
 Wait-Process -Id {pid} -ErrorAction SilentlyContinue
@@ -208,7 +209,9 @@ def install(info, progress=None):
     log(f"installed {info.get('latest')} into {target}; restart after exit")
 
     def finish():
+        # the test switch must not survive the restart, or the new version updates itself again
+        env = {k: v for k, v in os.environ.items() if k != "TAXSOMA_PRETEND_VERSION"}
         p = subprocess.Popen([exe], start_new_session=True, close_fds=True, stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
         log(f"new version started, pid {p.pid}")
     return finish
