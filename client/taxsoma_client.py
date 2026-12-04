@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.2.5"
+APP_VERSION = "0.2.6"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -959,17 +959,28 @@ def ui_path():
     return os.path.join(BASE, "ui", "index.html")
 
 
-def window_size(webview, pref=(1280, 800)):
-    """Window size that fits the screen: landscape, at most 88 % x 85 % of the primary screen
-    (title bar and panel/taskbar take the rest); 1000 x 680 if the screen size is unknown."""
+def window_size(webview, scale=None):
+    """Window size that uses the screen: 92 % of its width, 86 % of its height (title bar and
+    panel/taskbar take the rest), always wider than high; 1000 x 680 if the screen is unknown.
+    Windows: pywebview reports the screen in physical pixels but scales the window by the display
+    scaling (125 %, 150 % ...) itself, so the screen is divided by that factor first."""
     try:
         screens = webview.screens
         screens = screens() if callable(screens) else screens  # function or property by version
         sw, sh = screens[0].width, screens[0].height
     except Exception:
         return 1000, 680
-    w = min(pref[0], int(sw * 0.88))
-    h = min(pref[1], int(sh * 0.85), int(w * 0.68))  # always wider than high
+    if scale is None:
+        scale = 1.0
+        if os.name == "nt":
+            try:
+                import ctypes
+                scale = ctypes.windll.shcore.GetScaleFactorForDevice(0) / 100 or 1.0
+            except Exception:
+                pass
+    sw, sh = sw / scale, sh / scale
+    w = int(sw * 0.92)
+    h = min(int(sh * 0.86), int(w * 0.68))  # always wider than high
     return w, h
 
 
