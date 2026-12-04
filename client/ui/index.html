@@ -155,7 +155,8 @@ td:first-child { color:var(--muted); width:34%; }
     <p class="note">Lohnsteuerbescheinigungen, Renten-, Kranken- und Pflegeversicherungsdaten, die ELSTER zu einer Steuer-ID vorliegen. Bereits abgerufene Belege werden nicht erneut geholt. Neue Belege übernimmt taxsoma sofort in die Steuererklärung des Jahres (Ablage <code>est/estJJJJ.json</code>): leere und elektronisch gelieferte Felder werden gefüllt, jeder Wert mit seiner Quelle. Was Sie selbst eingetragen haben, wird nie überschrieben – weicht der Beleg ab, sehen Sie beides unten.</p>
     <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="vAuto" style="width:auto"> Automatisch: nach Eingabe des Zertifikat-Kennworts neue Belege abrufen und übernehmen (Vorjahr und Vorvorjahr)</label>
     <div id="vState" class="note" style="margin-top:6px"></div>
-    <label for="vIds">Steuer-ID(s), mit Komma getrennt (leer = zuletzt verwendete)</label><input id="vIds" inputmode="numeric">
+    <label for="vIds">Steuer-ID(s), mit Komma getrennt (leer = vorgeschlagene)</label>
+    <div style="display:flex;gap:8px"><input id="vIds" inputmode="numeric"><button class="ghost" id="vFromEst" style="white-space:nowrap" title="Steuer-ID(s) aus einer Steuererklärung (estJJJJ.json) übernehmen">Aus Erklärung …</button></div>
     <label for="vYears">Jahre (leer = die zwei letzten)</label><input id="vYears" placeholder="z. B. 2025, 2024">
     <div class="row"><button id="vRun">Abrufen und übernehmen</button><button class="ghost" id="vImport">Vorhandene Belege erneut übernehmen</button></div>
     <div id="vOut"></div>
@@ -354,6 +355,12 @@ $('vRun').onclick = async () => {
   belegeStatus();
 };
 $('vImport').onclick = async () => belegeShow(await call($('vImport'), () => api.belege_import(null)));
+$('vFromEst').onclick = async () => {
+  const r = await api.idnrs_from_est();
+  if (!r.ok) { if (r.error && r.error !== 'keine Datei gewählt') alert(r.error); return; }
+  $('vIds').value = r.idnrs.join(', ');
+  belegeStatus();
+};
 $('vAuto').onchange = () => api.set_auto_belege($('vAuto').checked);
 let belegePoll = null;
 async function belegeStatus() {

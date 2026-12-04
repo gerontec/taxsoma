@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.2.8"
+APP_VERSION = "0.2.9"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -853,15 +853,48 @@ class Api:
         v = self._settings.data.get("auto_belege")  # raw value: get() turns False into ""
         return True if v is None else bool(v)  # on unless switched off
 
-    def _known_idnrs(self):
-        """Tax ids of the last fetch, else from the sender data (Brief ans Finanzamt)."""
-        ids = list(self._settings.get("belege_idnrs") or [])
-        a = self._settings.get("absender") or {}
+    @staticmethod
+    def _idnrs_of(general):
+        """11-digit tax ids of person_a/person_b in an absender dict or an estYYYY.json "general"."""
+        ids = []
         for k in ("person_a", "person_b"):
-            i = re.sub(r"\D", "", str((a.get(k) or {}).get("idnr") or ""))
+            i = re.sub(r"\D", "", str(((general or {}).get(k) or {}).get("idnr") or ""))
             if len(i) == 11 and i not in ids:
                 ids.append(i)
         return ids
+
+    def _known_idnrs(self):
+        """Tax ids of the last fetch, the sender data (Brief ans Finanzamt) and the returns in
+        <daten>/est (newest year first). The certificate holds none: its subject is an ELSTER number."""
+        ids = list(self._settings.get("belege_idnrs") or [])
+        found = self._idnrs_of(self._settings.get("absender"))
+        try:
+            d = self._out("est")
+            for name in sorted(os.listdir(d), reverse=True):
+                if re.fullmatch(r"est\d{4}\.json", name):
+                    with open(os.path.join(d, name), encoding="utf-8") as f:
+                        found += self._idnrs_of(json.load(f).get("general"))
+        except (OSError, TypeError, ValueError, AttributeError):
+            pass  # no data folder yet, unreadable or foreign file
+        for i in found:
+            if i not in ids:
+                ids.append(i)
+        return ids
+
+    @_wrap
+    def idnrs_from_est(self):
+        """Take the tax ids from a return chosen by the user (estYYYY.json, also outside the data
+        folder) and keep them as the default for the receipt fetch."""
+        p = self._dialog("file", FILE_TYPES["json"])
+        if not p:
+            return {"ok": False, "error": "keine Datei gewählt"}
+        with open(p, encoding="utf-8") as f:
+            found = self._idnrs_of(json.load(f).get("general"))
+        if not found:
+            return {"ok": False, "error": "In dieser Datei steht keine Steuer-ID (general/person_a/idnr)"}
+        ids = list(self._settings.get("belege_idnrs") or [])
+        self._settings.set("belege_idnrs", ids + [i for i in found if i not in ids])
+        return {"ok": True, "idnrs": found}
 
     @staticmethod
     def _default_years():
