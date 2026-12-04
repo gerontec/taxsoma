@@ -959,6 +959,20 @@ def ui_path():
     return os.path.join(BASE, "ui", "index.html")
 
 
+def window_size(webview, pref=(1280, 800)):
+    """Window size that fits the screen: landscape, at most 88 % x 85 % of the primary screen
+    (title bar and panel/taskbar take the rest); 1000 x 680 if the screen size is unknown."""
+    try:
+        screens = webview.screens
+        screens = screens() if callable(screens) else screens  # function or property by version
+        sw, sh = screens[0].width, screens[0].height
+    except Exception:
+        return 1000, 680
+    w = min(pref[0], int(sw * 0.88))
+    h = min(pref[1], int(sh * 0.85), int(w * 0.68))  # always wider than high
+    return w, h
+
+
 def main(argv):
     api = Api()
     if "--mcp" in argv:
@@ -998,8 +1012,10 @@ def main(argv):
     with open(ui_path(), encoding="utf-8") as f:
         page = f.read()
     # html= instead of a file path: pywebview then starts no local HTTP server (no open port)
+    width, height = window_size(webview)
     api._window = webview.create_window(f"taxsoma {APP_VERSION}", html=page, js_api=api,
-                                       width=1000, height=820, min_size=(720, 560))
+                                       width=width, height=height,
+                                       min_size=(min(720, width), min(480, height)))
     webview.start(debug="--debug" in argv, private_mode=True)
     if api._update_finish is not None:  # staged update: Linux restarts here, Windows' swap script waits
         import updater
