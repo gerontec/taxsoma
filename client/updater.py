@@ -118,7 +118,10 @@ def windows_swap_script(pid, target, new, old, exe, logfile=None):
     base = lambda p: p.rstrip("\\/").replace("/", "\\").split("\\")[-1]  # noqa: E731
     lg = (f"function L($m) {{ try {{ Add-Content -LiteralPath {q(logfile)} -Value ((Get-Date -Format s) + ' swap: ' + $m) }} catch {{}} }}"
           if logfile else "function L($m) { }")
+    # never keep the program folder as current directory: Windows refuses to rename a folder that
+    # is any process's working directory (taxsoma started by double-click has cwd = its folder)
     return f"""$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath ([IO.Path]::GetTempPath())
 {lg}
 L 'waiting for taxsoma (pid {pid}) to end'
 Wait-Process -Id {pid} -ErrorAction SilentlyContinue
@@ -136,7 +139,7 @@ L 'done'
 """
 
 
-def _start_detached(cmd):
+def _start_detached(cmd, cwd=None):
     """Start a process that outlives taxsoma, also when taxsoma runs inside a job object (task
     scheduler, some launchers) that would kill its children: try breaking away from the job first."""
     # NEW_PROCESS_GROUP | CREATE_NO_WINDOW (hidden console). Never DETACHED_PROCESS: powershell.exe
@@ -144,7 +147,7 @@ def _start_detached(cmd):
     base = 0x00000200 | 0x08000000
     for flags in (base | 0x01000000, base):     # + CREATE_BREAKAWAY_FROM_JOB
         try:
-            p = subprocess.Popen(cmd, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
+            p = subprocess.Popen(cmd, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL, cwd=cwd,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return p.pid, flags
         except OSError as e:
@@ -190,7 +193,7 @@ def install(info, progress=None):
         ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell",
                           "v1.0", "powershell.exe")
         pid, flags = _start_detached([ps if os.path.exists(ps) else "powershell", "-NoProfile", "-ExecutionPolicy",
-                                      "Bypass", "-WindowStyle", "Hidden", "-File", script])
+                                      "Bypass", "-WindowStyle", "Hidden", "-File", script], cwd=work)
         log(f"staged {info.get('latest')} in {new}; swap script pid {pid} (flags {flags:#x}) waits for pid {os.getpid()}")
 
         def finish():
