@@ -13,6 +13,8 @@ Endpoints:
   POST /api/est/calc             whole joint return from estYYYY.json content (not stored)
   POST /api/grundsteuer/by       Bavarian property tax (Flächenmodell) for one unit
   POST /api/grundsteuer/by/xml   E88 declaration XML (test marker) from JSON, schema-checked
+  POST /api/euer/calc            Anlage EÜR: totals and profit from JSON (euer_xml.py format)
+  POST /api/euer/xml             Anlage EÜR + AVEÜR as ELSTER XML (test marker), schema-checked
   POST /api/eric/check           ERiC schema check of an ELSTER XML (EricCheckXML)
 Env: ERIC_HOME, ERIC_LOG_DIR, TAXSOMA_RATE (requests per minute and client, default 30).
 """
@@ -30,13 +32,14 @@ import erbst_calc
 import est_calc
 import grundsteuer_by
 import gst_by_xml
+import euer_xml
 import schenkung_xml
 import tax_calc
 
 MAX_BODY = 2 * 1024 * 1024
 RATE = int(os.environ.get("TAXSOMA_RATE", "30"))
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATENARTEN = {"GrundsteuerBY_2", "ESt_2025", "Schenkungsteuer_5"}
+DATENARTEN = {"GrundsteuerBY_2", "ESt_2025", "ESt_2024", "Schenkungsteuer_5", "EUER_2025"}
 
 DESCRIPTION = """Offene Schnittstelle von **taxsoma** (MIT, [github.com/gerontec/taxsoma](https://github.com/gerontec/taxsoma)):
 Steuer **prüfen und rechnen**, ohne Übermittlung an die Finanzverwaltung. Eingaben werden nur für die
@@ -58,6 +61,7 @@ gesendet wird erst nach Bestätigung durch den Menschen.
 | Belege vom Handy (E-Mail-Anhang übernehmen, optional WLAN) | Belege vom Handy | `list_scans` |
 | Erklärungen prüfen und senden | Prüfen & Senden | `check_xml`, `request_send` |
 | Schenkung- und Erbschaftsteuer: Rechner und Schenkungsteuererklärung senden | Schenkung & Erbschaft | `inheritance_gift_tax`, `gift_tax_declaration` |
+| Anlage EÜR erzeugen, prüfen (mit Plausibilitätsprüfung und Formular-Vorschau) und senden | EÜR | `profit_statement_euer` |
 
 Keine Steuerberatung. ELSTER ist eine Marke des Freistaats Bayern; taxsoma ist kein Produkt der Finanzverwaltung."""
 
@@ -66,11 +70,12 @@ TAGS = [
     {"name": "Grundsteuer Bayern", "description": "Flächenmodell nach BayGrStG und Erklärung E88 als ELSTER-XML (mit Testmerker)."},
     {"name": "Erbschaft- und Schenkungsteuer", "description": "ErbStG: Steuerklasse, Freibeträge (§§ 16, 17, 13), "
      "Tarif mit Härteausgleich (§ 19), Zusammenrechnung über 10 Jahre (§ 14); Schenkungsteuererklärung als ELSTER-XML."},
+    {"name": "Einnahmenüberschussrechnung", "description": "Anlage EÜR nach § 4 Abs. 3 EStG mit Anlageverzeichnis AVEÜR (Jahr 2025): Summen und Gewinn nach den amtlichen Prüfregeln, ELSTER-XML mit Testmerker. Nicht für GmbH/UG (Bilanz)."},
     {"name": "ELSTER-Prüfung", "description": "Prüfung von ELSTER-XML mit ERiC, der Bibliothek der Finanzverwaltung."},
     {"name": "Betrieb", "description": "Zustand des Dienstes."},
 ]
 
-app = FastAPI(title="taxsoma", version="0.1", description=DESCRIPTION, openapi_tags=TAGS,
+app = FastAPI(title="taxsoma", version="0.2", description=DESCRIPTION, openapi_tags=TAGS,
               docs_url=None, redoc_url=None,
               license_info={"name": "MIT", "url": "https://github.com/gerontec/taxsoma/blob/elster-api/LICENSE"})
 
@@ -277,6 +282,42 @@ def schenkung_xml_ep(data: dict = Body(..., description="Format wie schenkung_xm
     finally:
         _clean_logs()
     return {"check": res, "steuer": calc, "xml": full, "hinweis": "Testmerker gesetzt; nichts wurde übermittelt."}
+
+
+EUER_DOC = ("Format wie euer_xml.py (Vorlage: `python3 euer_xml.py --vorlage`): jahr, finanzamt (4 Ziffern), "
+            "steuernummer, betrieb {name, vorname, strasse, plz, ort, art, rechtsform 120/140/150, einkunftsart 1-3, "
+            "inhaber 1-3}, einnahmen {ust_pflichtig, ust_vereinnahmt, ust_erstattet, ust_frei, kleinunternehmer, "
+            "anlagenverkauf, kfz_privat, sonstige_entnahmen}, ausgaben {waren, fremdleistungen, personal, gwg, "
+            "miete_raeume, telekommunikation, reisekosten, fortbildung, beratung, miete_leasing, erhaltung, "
+            "versicherungen, edv, arbeitsmittel, werbung, schuldzinsen_anlage, schuldzinsen_uebrige, vorsteuer, "
+            "ust_an_fa, sonstige, geschenke, bewirtung, verpflegung, kfz_leasing, kfz_steuer_versicherung, "
+            "kfz_sonstige}, anlagen [{bezeichnung, angeschafft TT.MM.JJJJ, kosten, buchwert_anfang, zugang, afa, "
+            "abgang}], entnahmen, einlagen, felder {E60xxxxx: Wert} für weitere Zeilen. Beträge in Euro.")
+EUER_BEISPIEL = euer_xml.vorlage()
+EUER_BEISPIEL.pop("_hinweis", None)
+
+
+@app.post("/api/euer/calc", tags=["Einnahmenüberschussrechnung"], summary="EÜR: Summen und Gewinn berechnen")
+def euer_calc(data: dict = Body(..., description=EUER_DOC, examples=[EUER_BEISPIEL])):
+    try:
+        vals, anlagen, summary = euer_xml.compute(data)
+    except (KeyError, TypeError, ValueError, RuntimeError) as e:
+        raise HTTPException(422, f"{type(e).__name__}: {e}")
+    return {**summary, "felder": {k: (v / 100 if isinstance(v, int) else v) for k, v in sorted(vals.items())}}
+
+
+@app.post("/api/euer/xml", tags=["Einnahmenüberschussrechnung"],
+          summary="Anlage EÜR (mit AVEÜR) als ELSTER-XML erzeugen und prüfen")
+def euer_xml_ep(data: dict = Body(..., description=EUER_DOC, examples=[EUER_BEISPIEL])):
+    try:
+        full, res = euer_xml.generate(eric(), data)
+    except (KeyError, TypeError, ValueError, RuntimeError) as e:
+        raise HTTPException(422, f"{type(e).__name__}: {e}")
+    finally:
+        _clean_logs()
+    return {"check": res, "datenart": f"{euer_xml.DATENART}_{res['summary']['jahr']}", "xml": full,
+            "hinweis": "Testmerker gesetzt; nichts wurde übermittelt. Hier nur Schemaprüfung; die "
+                       "Plausibilitätsprüfung macht der Desktop-Client."}
 
 
 @app.post("/api/eric/check", tags=["ELSTER-Prüfung"], summary="ELSTER-XML mit ERiC prüfen")
