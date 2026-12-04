@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.2.7"
+APP_VERSION = "0.2.8"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -973,12 +973,25 @@ def window_size(webview, scale=None):
     """Window size that uses the screen: 92 % of its width, 86 % of its height (title bar and
     panel/taskbar take the rest), always wider than high; 1000 x 680 if the screen is unknown.
     Windows: pywebview reports the screen in physical pixels but scales the window by the display
-    scaling (125 %, 150 % ...) itself, so the screen is divided by that factor first."""
+    scaling (125 %, 150 % ...) itself, so the screen is divided by that factor first.
+    Linux: asks GDK directly (logical pixels): webview.screens failed in the frozen 0.2.7 build."""
     try:
-        screens = webview.screens
-        screens = screens() if callable(screens) else screens  # function or property by version
-        sw, sh = screens[0].width, screens[0].height
-    except Exception:
+        if sys.platform.startswith("linux"):
+            import gi
+            gi.require_version("Gdk", "3.0")
+            from gi.repository import Gdk
+            Gdk.init([])
+            display = Gdk.Display.get_default()
+            monitor = display.get_primary_monitor() or display.get_monitor(0)
+            geom = monitor.get_geometry()
+            sw, sh = geom.width, geom.height
+            scale = 1.0
+        else:
+            screens = webview.screens
+            screens = screens() if callable(screens) else screens  # function or property by version
+            sw, sh = screens[0].width, screens[0].height
+    except Exception as e:
+        print(f"window_size: screen size unknown ({type(e).__name__}: {e})", file=sys.stderr)
         return 1000, 680
     if scale is None:
         scale = 1.0

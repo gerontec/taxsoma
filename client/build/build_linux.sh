@@ -33,7 +33,7 @@ fi
     --hidden-import vast --hidden-import postfach --hidden-import otto_lib --hidden-import cert_pin \
     --hidden-import mcp_server --hidden-import tax_calc --hidden-import scan_receiver --hidden-import segno --hidden-import updater --hidden-import vast_import --hidden-import erbst_calc --hidden-import schenkung_xml --hidden-import nachricht --hidden-import postfach \
     --collect-submodules webview \
-    --hidden-import gi --hidden-import gi.repository.Gtk --hidden-import gi.repository.WebKit2 \
+    --hidden-import gi --hidden-import gi.repository.Gtk --hidden-import gi.repository.Gdk --hidden-import gi.repository.WebKit2 \
     --add-data "$client/ui:ui" \
     --add-data "$api/static/datenschutz-steuerverwaltung.txt:ui" \
     --add-data "$ERIC_DIR:eric" \
