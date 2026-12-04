@@ -110,7 +110,7 @@ def download(asset, dest_dir, progress=None):
     return path
 
 
-def windows_swap_script(pid, target, new, old, exe, logfile=None):
+def windows_swap_script(pid, target, new, old, exe, logfile=None, work=None):
     """PowerShell: wait for taxsoma (pid) to end, move target -> old, new -> target, start exe.
     Started right when the update is staged, so it works however taxsoma ends (window closed,
     'Jetzt neu starten', crash, task manager)."""
@@ -122,6 +122,7 @@ def windows_swap_script(pid, target, new, old, exe, logfile=None):
     # is any process's working directory (taxsoma started by double-click has cwd = its folder)
     return f"""$ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath ([IO.Path]::GetTempPath())
+[IO.Directory]::SetCurrentDirectory([IO.Path]::GetTempPath())
 Remove-Item Env:TAXSOMA_PRETEND_VERSION -ErrorAction SilentlyContinue
 {lg}
 L 'waiting for taxsoma (pid {pid}) to end'
@@ -136,6 +137,7 @@ L 'folders swapped, starting the new version'
 Start-Process -FilePath {q(exe)}
 Start-Sleep -Seconds 5
 Remove-Item -LiteralPath {q(old)} -Recurse -Force -ErrorAction SilentlyContinue
+{f"Remove-Item -LiteralPath {q(work)} -Recurse -Force -ErrorAction SilentlyContinue" if work else ""}
 L 'done'
 """
 
@@ -190,7 +192,7 @@ def install(info, progress=None):
         script = os.path.join(work, "swap.ps1")
         with open(script, "w", encoding="utf-8-sig") as f:
             f.write(windows_swap_script(os.getpid(), target, new, old, exe,
-                                        os.path.join(_config_dir(), LOG_NAME)))
+                                        os.path.join(_config_dir(), LOG_NAME), work))
         ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell",
                           "v1.0", "powershell.exe")
         pid, flags = _start_detached([ps if os.path.exists(ps) else "powershell", "-NoProfile", "-ExecutionPolicy",
@@ -207,6 +209,7 @@ def install(info, progress=None):
         log(f"installer failed rc {r.returncode}: {(r.stderr or r.stdout)[-300:]}")
         raise RuntimeError(f"Installer fehlgeschlagen: {(r.stderr or r.stdout)[-800:]}")
     log(f"installed {info.get('latest')} into {target}; restart after exit")
+    __import__("shutil").rmtree(work, ignore_errors=True)  # the downloaded package (~70 MB)
 
     def finish():
         # the test switch must not survive the restart, or the new version updates itself again
