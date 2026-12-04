@@ -31,11 +31,12 @@ fi
     --distpath "$client/dist" --workpath "$work/pyi" --specpath "$work" \
     --paths "$api" \
     --hidden-import vast --hidden-import postfach --hidden-import otto_lib --hidden-import cert_pin \
-    --hidden-import mcp_server --hidden-import tax_calc --hidden-import scan_receiver --hidden-import segno --hidden-import updater --hidden-import vast_import --hidden-import erbst_calc --hidden-import schenkung_xml --hidden-import nachricht --hidden-import postfach --hidden-import brm \
+    --hidden-import mcp_server --hidden-import tax_calc --hidden-import scan_receiver --hidden-import segno --hidden-import updater --hidden-import vast_import --hidden-import erbst_calc --hidden-import schenkung_xml --hidden-import nachricht --hidden-import postfach --hidden-import brm --hidden-import euer_xml \
     --collect-submodules webview \
     --hidden-import gi --hidden-import gi.repository.Gtk --hidden-import gi.repository.Gdk --hidden-import gi.repository.WebKit2 \
     --add-data "$client/ui:ui" \
     --add-data "$api/static/datenschutz-steuerverwaltung.txt:ui" \
+    --add-data "$api/euer_felder_2025.json:." \
     --add-data "$ERIC_DIR:eric" \
     "${extra[@]}" \
     "$client/taxsoma_client.py"

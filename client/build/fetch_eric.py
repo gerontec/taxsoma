@@ -31,7 +31,7 @@ JAR_RE = re.compile(r"/ERiC-(\d+(?:\.\d+){2,3})-([A-Za-z0-9_\-]+?)\.jar$")
 # plugins the client uses: property tax Bavaria, income tax, data retrieval (VaSt, mailbox), messages
 PLUGINS = ["commonData", "checkGrundsteuerBY", "checkESt_2024", "checkESt_2025",
            "checkElsterDatenabholung", "checkVaSt", "checkElsterNachricht",
-           "checkErbschaftsteuer", "checkSchenkungsteuer"]
+           "checkErbschaftsteuer", "checkSchenkungsteuer", "checkEUER_2025"]
 
 
 class Page(HTMLParser):

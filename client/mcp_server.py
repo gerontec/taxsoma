@@ -98,6 +98,26 @@ TOOLS = [
      "inputSchema": {"type": "object", "required": ["data"], "properties": {
          "data": {"type": "object"},
          "real_case": {"type": "boolean", "default": False}}}},
+    {"name": "profit_statement_euer",
+     "description": "Build and check the Anlage EUER (Einnahmenueberschussrechnung, § 4 Abs. 3 EStG, ELSTER "
+                    "EUER_2025) with Anlage AVEUER from a JSON object. Format: jahr, finanzamt (4 digits), "
+                    "steuernummer, betrieb {name, vorname, strasse, plz, ort, art, rechtsform 120 trade/140 "
+                    "liberal profession/150 other self-employed, einkunftsart 1 agriculture/2 trade/3 "
+                    "self-employed, inhaber 1 person A/2 person B/3 both}, einnahmen {ust_pflichtig (net), "
+                    "ust_vereinnahmt, ust_erstattet, ust_frei, kleinunternehmer, anlagenverkauf, kfz_privat, "
+                    "sonstige_entnahmen}, ausgaben {waren, fremdleistungen, personal, gwg, miete_raeume, "
+                    "telekommunikation, reisekosten, fortbildung, beratung, miete_leasing, erhaltung, "
+                    "versicherungen, edv, arbeitsmittel, werbung, schuldzinsen_anlage, schuldzinsen_uebrige, "
+                    "vorsteuer, ust_an_fa, sonstige, geschenke, bewirtung (deductible 70 %), verpflegung, "
+                    "kfz_leasing, kfz_steuer_versicherung, kfz_sonstige}, anlagen [{bezeichnung, angeschafft "
+                    "DD.MM.YYYY, kosten, buchwert_anfang, zugang, afa, abgang}] (AfA goes to line 33), "
+                    "entnahmen, einlagen (lines 106/107, required for sole proprietors), felder {E60xxxxx: "
+                    "value} for other lines. Totals and profit are computed. Not for GmbH/UG. Writes XML and "
+                    "preview PDF to the taxsoma folder, returns path, check result and profit. Nothing is "
+                    "sent: use request_send with the returned path and datenart.",
+     "inputSchema": {"type": "object", "required": ["data"], "properties": {
+         "data": {"type": "object"},
+         "real_case": {"type": "boolean", "default": False}}}},
     {"name": "list_sent",
      "description": "Submissions ELSTER accepted for real from this computer (Transferticket, time).",
      "inputSchema": {"type": "object", "properties": {}}},
@@ -165,6 +185,8 @@ def _call(api, name, a):
         return dict(erbst_calc.calc(a), ok=True)
     if name == "gift_tax_declaration":
         return api.schenkung_build(a["data"], bool(a.get("real_case")))
+    if name == "profit_statement_euer":
+        return api.euer_build(a["data"], bool(a.get("real_case")))
     if name == "list_sent":
         return {"ok": True, "sent": api.sent_list()}
     if name == "list_scans":

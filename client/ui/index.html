@@ -50,6 +50,7 @@ td:first-child { color:var(--muted); width:34%; }
   <button data-tab="xml">Prüfen &amp; Senden</button>
   <button data-tab="gst">Grundsteuer Bayern</button>
   <button data-tab="erbst">Schenkung &amp; Erbschaft</button>
+  <button data-tab="euer">EÜR</button>
   <button data-tab="vast">Belege abrufen</button>
   <button data-tab="scan">Belege vom Handy</button>
   <button data-tab="postfach">Postfach</button>
@@ -146,6 +147,17 @@ td:first-child { color:var(--muted); width:34%; }
     <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="eEcht" style="width:auto"> Echtfall (ohne Testmerker)</label>
     <button id="eBuild" disabled>Erklärung erzeugen und prüfen</button>
     <div id="eBuildOut"></div>
+  </div>
+</section>
+
+<section id="euer">
+  <div class="card">
+    <h2>Anlage EÜR (Einnahmenüberschussrechnung)</h2>
+    <p class="note">Für Selbständige, Gewerbetreibende und z. B. Photovoltaikanlagen mit Gewinnermittlung nach § 4 Abs. 3 EStG – nicht für GmbH/UG (die bilanzieren). Eingabe als JSON-Datei: Betrieb, Einnahmen und Ausgaben nach Posten, Anlageverzeichnis (AfA), Entnahmen und Einlagen. Summen, Gewinn und Anlage AVEÜR rechnet taxsoma, ERiC prüft alles und druckt eine Vorschau. Gesendet wird unter „Prüfen &amp; Senden“. Unterstützt: Jahr 2025.</p>
+    <div class="row"><input id="uJson" readonly placeholder="keine Datei"><button class="ghost" id="uOpen">Öffnen …</button><button class="ghost" id="uVorlage" title="Ausgefülltes Beispiel (Photovoltaik) in der Ablage anlegen und öffnen">Vorlage anlegen</button></div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="uEcht" style="width:auto"> Echtfall (ohne Testmerker)</label>
+    <button id="uBuild" disabled>EÜR erzeugen und prüfen</button>
+    <div id="uOut"></div>
   </div>
 </section>
 
@@ -283,7 +295,7 @@ async function loadXml(path) {
   $('xmlPath').value = path; $('xmlOut').innerHTML = '';
   const d = await api.describe(path);
   if (!d.ok) { $('xmlInfo').innerHTML = fail(d); return; }
-  const art = {GrundsteuerBY: 'GrundsteuerBY_2', ESt: 'ESt_2025'}[d.datenart] || d.datenart || '';
+  const art = {GrundsteuerBY: 'GrundsteuerBY_2', ESt: 'ESt_2025', EUER: 'EUER_2025'}[d.datenart] || d.datenart || '';
   if (!$('xmlArt').value || !$('xmlArt').value.startsWith(d.datenart || '#')) $('xmlArt').value = art;
   $('xmlInfo').innerHTML = table([
     ['Datenart / Verfahren', esc(`${d.datenart || '–'} / ${d.verfahren || '–'}`)],
@@ -483,6 +495,30 @@ $('eBuild').onclick = async () => {
     (r.ok ? '' : `<pre>${esc(c.plausi || c.schema || '')}</pre>`) + erbstTable(r.steuer) +
     (r.ok ? '<button id="eToSend">Zu „Prüfen &amp; Senden“</button>' : '');
   if (r.ok) $('eToSend').onclick = () => { document.querySelector('nav [data-tab=xml]').click(); $('xmlArt').value = r.datenart; loadXml(r.path); };
+};
+
+// ---------- Anlage EÜR ----------
+const euro = v => (v == null ? '' : Number(v).toLocaleString('de-DE', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' €');
+const uSet = p => { $('uJson').value = p; $('uBuild').disabled = !p; };
+$('uOpen').onclick = async () => { const r = await api.open_file('json'); if (r.ok && r.path) uSet(r.path); };
+$('uVorlage').onclick = async () => {
+  const r = await call($('uVorlage'), () => api.euer_vorlage());
+  if (!r.ok) { $('uOut').innerHTML = fail(r); return; }
+  uSet(r.path); api.open_path(r.path);
+  $('uOut').innerHTML = `<p class="note">Vorlage: ${esc(r.path)} – mit Ihren Zahlen füllen, speichern, dann prüfen.</p>`;
+};
+$('uBuild').onclick = async () => {
+  const r = await call($('uBuild'), () => api.euer_build_ui($('uJson').value, $('uEcht').checked));
+  if (!r.path) { $('uOut').innerHTML = fail(r); return; }
+  const c = r.check || {}, s = c.summary || {};
+  $('uOut').innerHTML = `<p class="${r.ok ? 'ok' : 'err'}">${r.ok ? 'Geprüft: ' + esc(c.text || 'Schema ok') : 'Nicht plausibel'} – ${esc(r.path)}</p>` +
+    ((c.fehler || []).length ? '<ul>' + c.fehler.map(f => `<li class="err">${esc(f)}</li>`).join('') + '</ul>' : (r.ok ? '' : `<pre>${esc(c.plausi || c.schema || '')}</pre>`)) +
+    table([['Jahr', esc(s.jahr)], ['Betriebseinnahmen', euro(s.einnahmen)], ['Betriebsausgaben', euro(s.ausgaben)],
+           ['davon AfA', euro(s.afa)], ['Gewinn / Verlust', `<b>${euro(s.gewinn)}</b>`]]) +
+    (r.pdf ? '<button class="ghost" id="uPdf">Vorschau (PDF)</button> ' : '') +
+    (r.ok ? '<button id="uToSend">Zu „Prüfen &amp; Senden“</button>' : '');
+  if (r.pdf) $('uPdf').onclick = () => api.open_path(r.pdf);
+  if (r.ok) $('uToSend').onclick = () => { document.querySelector('nav [data-tab=xml]').click(); $('xmlArt').value = r.datenart; loadXml(r.path); };
 };
 
 // ---------- Postfach ----------

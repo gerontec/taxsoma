@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.3.1"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -47,7 +47,7 @@ DATENSCHUTZ_HINWEIS = (
 DATENSICHERUNG = ("Sichern Sie die Ablage von taxsoma (gesendete Erklärungen, Übertragungsprotokolle, Belege) "
                   "und Ihre Zertifikatsdatei regelmäßig, z. B. auf einem externen Datenträger. Ohne Sicherung "
                   "gehen sie bei einem Defekt des Rechners verloren.")
-DATENARTEN = ["GrundsteuerBY_2", "ESt_2025", "ESt_2024", "SonstigeNachrichten_22"]
+DATENARTEN = ["GrundsteuerBY_2", "ESt_2025", "ESt_2024", "EUER_2025", "SonstigeNachrichten_22"]
 
 if not FROZEN:  # development: the shared modules live in ../elster_api
     sys.path.insert(0, os.path.join(os.path.dirname(BASE), "elster_api"))
@@ -847,6 +847,42 @@ class Api:
     @_wrap
     def schenkung_build_ui(self, json_path, echt):
         return self.schenkung_build(json_path, bool(echt))
+
+    # ---------- Anlage EÜR ----------
+    def euer_build(self, data, echt=False):
+        """data: dict or path of a JSON file in the format of euer_xml.py. Writes the XML and an
+        ERiC preview PDF to <daten>/euer and checks it; nothing is sent."""
+        import euer_xml
+        if isinstance(data, str):
+            with open(data, encoding="utf-8") as f:
+                data = json.load(f)
+        if echt and not HERSTELLER_ID:
+            raise RuntimeError("Echtfall nur mit Hersteller-ID")
+        b = data.get("betrieb") or {}
+        name = re.sub(r"\W+", "_", f"euer{data.get('jahr', '')}_{b.get('name', '')}_{b.get('art', '')}").strip("_")
+        base = self._out("euer", f"{name}{'' if echt else '_test'}")
+        os.makedirs(os.path.dirname(base), mode=0o700, exist_ok=True)
+        full, res = euer_xml.generate(self.eric(), data, echt, pdf=base + ".vorschau.pdf" if HERSTELLER_ID else None)
+        private_write(base + ".xml", full)
+        pdf = base + ".vorschau.pdf"
+        if os.path.exists(pdf) and os.name != "nt":
+            os.chmod(pdf, 0o600)
+        return {"ok": bool(res.get("ok")), "path": base + ".xml", "pdf": pdf if os.path.exists(pdf) else None,
+                "datenart": f"{euer_xml.DATENART}_{res['summary']['jahr']}", "check": res, "echt": echt}
+
+    @_wrap
+    def euer_build_ui(self, json_path, echt):
+        return self.euer_build(json_path, bool(echt))
+
+    @_wrap
+    def euer_vorlage(self):
+        """Save a filled-in example (photovoltaic system) to <daten>/euer and return its path."""
+        import euer_xml
+        path = self._out("euer", "euer2025_vorlage.json")
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        if not os.path.exists(path):
+            private_write(path, json.dumps(euer_xml.vorlage(), indent=1, ensure_ascii=False))
+        return {"ok": True, "path": path}
 
     # ---------- Belegabruf (VaSt) and import into the return ----------
     def _auto_belege_on(self):
