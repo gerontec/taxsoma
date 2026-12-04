@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.2.6"
+APP_VERSION = "0.2.7"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -51,6 +51,16 @@ DATENARTEN = ["GrundsteuerBY_2", "ESt_2025", "ESt_2024", "SonstigeNachrichten_22
 
 if not FROZEN:  # development: the shared modules live in ../elster_api
     sys.path.insert(0, os.path.join(os.path.dirname(BASE), "elster_api"))
+elif sys.platform.startswith("linux"):
+    # The PyInstaller bootloader puts _internal first on LD_LIBRARY_PATH. Every child inherits it and
+    # then loads our old build-machine libraries instead of the system's: WebKitWebProcess + Mesa
+    # (blank window), xz in the update installer (liblzma: XZ_5.4 not found). Give children the
+    # original environment back; this process is unaffected (ld.so reads the variable only at start).
+    _orig = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+    if _orig:
+        os.environ["LD_LIBRARY_PATH"] = _orig
+    else:
+        os.environ.pop("LD_LIBRARY_PATH", None)
 
 
 def _hersteller_id():
