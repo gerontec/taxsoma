@@ -161,6 +161,19 @@ td:first-child { color:var(--muted); width:34%; }
     <div class="row"><button id="vRun">Abrufen und übernehmen</button><button class="ghost" id="vImport">Vorhandene Belege erneut übernehmen</button></div>
     <div id="vOut"></div>
   </div>
+  <div class="card">
+    <h2>Abrufberechtigung für Ehepartner</h2>
+    <p class="note">Belege einer anderen Person (z. B. Ehepartner) liefert ELSTER nur mit deren Zustimmung. Sie beantragen das Recht mit Ihrem Zertifikat; ELSTER schickt der Person einen Brief mit Freischaltcode (oder zeigt den Antrag in ihrem ELSTER-Konto). Mit dem Code schalten Sie hier frei. Der Antrag muss innerhalb von drei Monaten freigeschaltet werden.</p>
+    <div class="row"><button class="ghost" id="bList">Meine Anträge anzeigen</button></div>
+    <div id="bListOut"></div>
+    <label for="bIdnr">Steuer-ID der Person</label><input id="bIdnr" inputmode="numeric">
+    <label for="bGeb">Geburtsdatum (TT.MM.JJJJ)</label><input id="bGeb" placeholder="z. B. 01.02.1970">
+    <div class="row"><button id="bAntrag">Berechtigung beantragen</button></div>
+    <label for="bId">Antrags-ID</label><input id="bId" placeholder="br…">
+    <label for="bCode">Freischaltcode aus dem Brief</label><input id="bCode" placeholder="XXXX-XXXX-XXXX">
+    <div class="row"><button id="bFrei">Freischalten</button></div>
+    <div id="bOut"></div>
+  </div>
 </section>
 
 <section id="postfach">
@@ -355,6 +368,33 @@ $('vRun').onclick = async () => {
   belegeStatus();
 };
 $('vImport').onclick = async () => belegeShow(await call($('vImport'), () => api.belege_import(null)));
+const BST = {offen: 'offen – wartet auf Freischaltung', genehmigt: 'genehmigt', abgelehnt: 'abgelehnt', ignoriert: 'ignoriert', abgelaufen: 'abgelaufen', widerrufen: 'widerrufen', veraltet: 'veraltet'};
+function needPin() { if (!info.pin_set) { alert('Bitte zuerst unter Einstellungen das Kennwort des Zertifikats eingeben.'); return true; } return false; }
+$('bList').onclick = async () => {
+  if (needPin()) return;
+  const r = await call($('bList'), () => api.berechtigung_liste());
+  if (!r.ok) { $('bListOut').innerHTML = `<p class="err">${esc(r.error)}</p>`; return; }
+  if (!r.antraege.length) { $('bListOut').innerHTML = '<p class="note">Keine Anträge.</p>'; return; }
+  $('bListOut').innerHTML = '<table>' + r.antraege.map(a => `<tr><td>Steuer-ID …${esc((a.DateninhaberIdNr || '').slice(-4))}${a.art && a.art.startsWith('Dateninhaber') ? ' (Sie sind Dateninhaber, Abrufer: ' + esc(a.DatenabruferName || '') + ')' : ''}</td><td>${esc(BST[a.AntragsStatus] || a.AntragsStatus || '')}${a.GenehmigenBis ? ', freischalten bis ' + esc(a.GenehmigenBis) : ''}<br><span class="note">beantragt ${esc((a.AntragsDatum || '').slice(0, 10))} · ID <code>${esc(a.AntragsID || '')}</code></span></td></tr>`).join('') + '</table>';
+  const open = r.antraege.find(a => a.AntragsStatus === 'offen' && !(a.art || '').startsWith('Dateninhaber'));
+  if (open && !$('bId').value) $('bId').value = open.AntragsID;
+};
+$('bAntrag').onclick = async () => {
+  if (needPin()) return;
+  const idnr = $('bIdnr').value.replace(/\D/g, '');
+  if (idnr.length !== 11 || !$('bGeb').value.trim()) { alert('Steuer-ID (11 Ziffern) und Geburtsdatum angeben.'); return; }
+  if (!confirm('Antrag wirklich an ELSTER senden? Die Person mit der Steuer-ID …' + idnr.slice(-4) + ' erhält einen Brief mit Freischaltcode.')) return;
+  const r = await call($('bAntrag'), () => api.berechtigung_antrag(idnr, $('bGeb').value));
+  if (!r.ok) { $('bOut').innerHTML = `<p class="err">${esc(r.error)}</p>`; return; }
+  $('bId').value = r.antwort.AntragsID || '';
+  $('bOut').innerHTML = `<p class="ok">Antrag gestellt (${esc(BST[r.antwort.AntragsStatus] || r.antwort.AntragsStatus || '')}${r.antwort.GenehmigenBis ? ', freischalten bis ' + esc(r.antwort.GenehmigenBis) : ''}). Antrags-ID <code>${esc(r.antwort.AntragsID || '')}</code> – der Brief mit dem Freischaltcode kommt per Post.</p>`;
+};
+$('bFrei').onclick = async () => {
+  if (needPin()) return;
+  if (!$('bId').value.trim() || !$('bCode').value.trim()) { alert('Antrags-ID und Freischaltcode angeben (Antrags-ID über „Meine Anträge anzeigen“).'); return; }
+  const r = await call($('bFrei'), () => api.berechtigung_freischalten($('bId').value.trim(), $('bCode').value.trim()));
+  $('bOut').innerHTML = r.ok ? `<p class="ok">Freigeschaltet: ${esc(r.text || 'OK')}. Ab jetzt holt „Abrufen und übernehmen“ auch die Belege dieser Person – Steuer-ID oben mit eintragen.</p>` : `<p class="err">${esc(r.error)}</p>`;
+};
 $('vFromEst').onclick = async () => {
   const r = await api.idnrs_from_est();
   if (!r.ok) { if (r.error && r.error !== 'keine Datei gewählt') alert(r.error); return; }

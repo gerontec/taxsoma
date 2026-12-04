@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.2.9"
+APP_VERSION = "0.3.0"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -963,6 +963,50 @@ class Api:
     @_wrap
     def belege_status(self):
         return dict(self._belege_state, ok=True, auto_belege=self._auto_belege_on(), idnrs=self._known_idnrs())
+
+    # ---------- permission to fetch the spouse's receipts (ElsterBRM, see elster_api/brm.py) ----------
+    def _brm(self, xml, datenart):
+        import brm
+        cert, pin = self._need_pin()
+        if not HERSTELLER_ID:
+            raise RuntimeError("Abrufberechtigung nur mit Hersteller-ID")
+        return brm.send(self.eric(), xml, datenart, cert, pin)
+
+    @_wrap
+    def berechtigung_liste(self):
+        """All permission requests of the certificate owner (also old/expired ones for 90 days)."""
+        import brm
+        r = self._brm(brm.liste_xml(), "SpezRechtListe")
+        return {"ok": True, "antraege": r["antraege"]}
+
+    @_wrap
+    def berechtigung_antrag(self, idnr, geburtstag):
+        """Request the right to fetch the receipts of idnr (e.g. the spouse). ELSTER sends the
+        person a letter with a Freischaltcode (or shows the request in her ELSTER account)."""
+        import brm
+        g = (geburtstag or "").strip()
+        m = re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", g)
+        if m:  # 01.02.1970 -> 1970-02-01
+            g = f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
+        r = self._brm(brm.antrag_xml(idnr, g), "SpezRechtAntrag")
+        self._save_brm("antrag", r)
+        return {"ok": True, "antwort": (r["antworten"] or [{}])[0], "text": r["text"]}
+
+    @_wrap
+    def berechtigung_freischalten(self, antrags_id, code):
+        import brm
+        r = self._brm(brm.freischaltung_xml(antrags_id, code), "SpezRechtFreischaltung")
+        self._save_brm("freischaltung", r)
+        return {"ok": True, "antwort": (r["antworten"] or [{}])[0], "text": r["text"]}
+
+    def _save_brm(self, kind, result):
+        """Keep ELSTER's answer (AntragsID etc.) in <daten>/berechtigung, readable only by the user."""
+        d = self._out("berechtigung")
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        p = os.path.join(d, f"{dt.datetime.now():%Y%m%d_%H%M%S}_{kind}.json")
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(result, f, ensure_ascii=False, indent=1)
 
     @_wrap
     def set_auto_belege(self, on):
