@@ -139,7 +139,9 @@ L 'done'
 def _start_detached(cmd):
     """Start a process that outlives taxsoma, also when taxsoma runs inside a job object (task
     scheduler, some launchers) that would kill its children: try breaking away from the job first."""
-    base = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED_PROCESS, NEW_PROCESS_GROUP, NO_WINDOW
+    # NEW_PROCESS_GROUP | CREATE_NO_WINDOW (hidden console). Never DETACHED_PROCESS: powershell.exe
+    # without any console dies at once (measured in the Win10 VM; that broke the swap in 0.2.1/0.2.2).
+    base = 0x00000200 | 0x08000000
     for flags in (base | 0x01000000, base):     # + CREATE_BREAKAWAY_FROM_JOB
         try:
             p = subprocess.Popen(cmd, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
