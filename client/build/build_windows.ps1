@@ -45,6 +45,7 @@ try {
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 $dist = Join-Path $client "dist\taxsoma"
 Copy-Item (Join-Path $PSScriptRoot "LIESMICH.txt") $dist
+Copy-Item (Join-Path $PSScriptRoot "taxsoma-cli.cmd") $dist   # command line (cli.py)
 # a windowed exe does not block the shell: wait explicitly and fail the build on a bad selftest
 $st = Start-Process (Join-Path $dist "taxsoma.exe") -ArgumentList "--selftest" -Wait -PassThru
 Get-Content (Join-Path $env:APPDATA "taxsoma\selftest.json")

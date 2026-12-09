@@ -717,8 +717,48 @@ async function consentGate() {
   await new Promise(done => { $('cGo').onclick = async () => { const r = await api.set_consent(true); if (r.ok) { $('consent').style.display = 'none'; done(); } }; });
 }
 
+// ---------- auto save: what is typed into the window survives a restart (ui_state.json) ----------
+// never saved: passwords, the activation code, and fields the settings already keep
+const NOSAVE = new Set(['pin', 'cert', 'out_dir', 'eric_dir', 'cOk', 'upAuto', 'vAuto', 'bCode']);
+let stateReady = false, saveTimer = null;
+const stateFields = () => [...document.querySelectorAll('section input, section textarea, section select')]
+  .filter(e => e.id && e.type !== 'password' && e.type !== 'file' && !NOSAVE.has(e.id));
+const collectState = () => {
+  const fields = {};
+  for (const e of stateFields()) fields[e.id] = e.type === 'checkbox' ? e.checked : e.value;
+  const tab = document.querySelector('nav button.on');
+  return {version: 1, app: document.title, tab: tab ? tab.dataset.tab : null, fields, kap_files: kFiles};
+};
+const autosave = () => {
+  if (!stateReady) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => api.ui_state_save(collectState()), 700);
+};
+document.addEventListener('input', autosave, true);
+document.addEventListener('change', autosave, true);
+document.addEventListener('click', e => { if (e.target.closest('nav button')) autosave(); }, true);
+window.addEventListener('beforeunload', () => { if (stateReady) api.ui_state_save(collectState()); });
+async function restoreState() {
+  const r = await api.ui_state_load();
+  const st = r.ok && r.state;
+  if (st && st.fields) {
+    for (const e of stateFields()) {
+      if (!(e.id in st.fields)) continue;
+      if (e.type === 'checkbox') e.checked = !!st.fields[e.id]; else e.value = st.fields[e.id];
+    }
+    // buttons that open only once a file is chosen
+    if ($('dCsv').value) $('dRun').disabled = false;
+    if ($('eJson').value) $('eBuild').disabled = false;
+    if ($('uJson').value) uSet($('uJson').value);
+    if (Array.isArray(st.kap_files)) { kFiles = st.kap_files; kShow(); }
+    const b = st.tab && document.querySelector(`nav [data-tab="${st.tab}"]`);
+    if (b) b.click();
+  }
+  stateReady = true;
+}
+
 window.addEventListener('pywebviewready', async () => {
-  api = window.pywebview.api; await consentGate(); await refresh(); loadQueue(); upAutoStart(); belegeStatus();
+  api = window.pywebview.api; await consentGate(); await refresh(); await restoreState(); loadQueue(); upAutoStart(); belegeStatus();
   const c = await api.mcp_config(); if (c.ok) $('mcpCfg').textContent = c.config;
 });
 </script>

@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.3.4"
+APP_VERSION = "0.3.5"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -877,6 +877,30 @@ class Api:
             out["check"], out["ok"] = r, r["ok"]
         return out
 
+    # ---------- auto save of the window state ----------
+    @_wrap
+    def ui_state_load(self):
+        """What was typed into the window last time (ui_state.json in the config folder)."""
+        p = os.path.join(config_dir(), "ui_state.json")
+        if not os.path.exists(p):
+            return {"ok": True, "state": None}
+        with open(p, encoding="utf-8") as f:
+            return {"ok": True, "state": json.load(f), "path": p}
+
+    @_wrap
+    def ui_state_save(self, state):
+        """Auto save: the window writes its fields here while the user types (never passwords;
+        the UI leaves them out). Mode 600, replaced atomically."""
+        if not isinstance(state, dict):
+            raise ValueError("state must be an object")
+        text = json.dumps(dict(state, saved=dt.datetime.now().isoformat(timespec="seconds")),
+                          ensure_ascii=False, indent=1)
+        if len(text) > 512 * 1024:
+            raise ValueError("state too large")
+        p = os.path.join(config_dir(), "ui_state.json")
+        private_write(p, text)
+        return {"ok": True, "path": p}
+
     # ---------- Anlage KAP from bank statements ----------
     @_wrap
     def kap_import(self, paths, year=None, dry_run=False):
@@ -1167,6 +1191,10 @@ def window_size(webview, scale=None):
 
 def main(argv):
     api = Api()
+    # command line: taxsoma <befehl> ... (first argument a word, not an option); see cli.py
+    if argv and not argv[0].startswith("-"):
+        import cli
+        sys.exit(cli.main(api, argv))
     if "--mcp" in argv:
         import mcp_server
         mcp_server.serve(api, APP_VERSION)

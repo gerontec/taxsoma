@@ -35,6 +35,21 @@ anpassen; den fertigen Eintrag zeigt taxsoma unter „Einstellungen“ an):
 Danach Claude Desktop neu starten. taxsoma vorher einmal selbst öffnen und die
 Datenschutzhinweise bestätigen.
 
+Befehlszeile
+------------
+Dieselben Funktionen gibt es als Befehle, z. B. für Skripte. Im Terminal (der Installer legt
+~/.local/bin/taxsoma an):
+
+  taxsoma hilfe                                       alle Befehle
+  taxsoma hilfe kap                                   Optionen eines Befehls
+  taxsoma kap --paths ~/Belege/bank.pdf --dry-run     Bankbescheinigung -> Anlage KAP (Vorschau)
+  taxsoma datev --path EXTF_Buchungsstapel.csv        DATEV -> Anlage V
+  taxsoma steuer --zve 60000                          Einkommensteuer berechnen
+  taxsoma info --ausgabe json                         Ergebnis als JSON
+
+Rückgabewert 0 = in Ordnung, 1 = Fehler, 2 = falscher Aufruf. Gesendet wird auch hier nichts:
+„senden“ merkt nur vor, die Bestätigung mit Kennwort erfolgt im taxsoma-Fenster.
+
 Weitere Funktionen
 ------------------
 Postfach: Steuerbescheide und Mitteilungen aus dem eigenen ELSTER-Postfach abholen und dauerhaft
