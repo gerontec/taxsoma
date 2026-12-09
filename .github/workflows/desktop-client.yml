@@ -151,6 +151,9 @@ jobs:
             echo "- **Linux (x86_64):** \`sh taxsoma-*-linux-x64.run\` installiert nach \`~/.local/share/taxsoma\` (Fenster braucht WebKitGTK 4.1 des Systems)."
             echo "- **KI-Assistent (MCP):** \`taxsoma --mcp\`, Anleitung in \`LIESMICH.txt\`."
             echo
+            # what is new in this version: client/release_notes/<app version>.md, if present
+            rn="client/release_notes/${{ steps.kind.outputs.app }}.md"
+            if [[ -f "$rn" ]]; then cat "$rn"; echo; fi
             echo "SHA-256:"
             echo
             echo "$sums"
