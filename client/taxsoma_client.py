@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.3.7"
+APP_VERSION = "0.3.8"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -1189,6 +1189,19 @@ def window_size(webview, scale=None):
             geom = monitor.get_geometry()
             sw, sh = geom.width, geom.height
             scale = 1.0
+        elif os.name == "nt":
+            # Windows API directly: webview.screens() failed inside pywebview ("'list' object is not
+            # callable", 0.3.6/0.3.7). DESKTOPHORZRES/-VERTRES = physical pixels of the primary screen
+            # whatever the DPI awareness; divided by the display scaling below.
+            import ctypes
+            user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
+            hdc = user32.GetDC(0)
+            try:
+                sw, sh = gdi32.GetDeviceCaps(hdc, 118), gdi32.GetDeviceCaps(hdc, 117)
+            finally:
+                user32.ReleaseDC(0, hdc)
+            if sw <= 0 or sh <= 0:
+                raise RuntimeError(f"GetDeviceCaps {sw}x{sh}")
         else:
             screens = webview.screens
             screens = screens() if callable(screens) else screens  # function or property by version
