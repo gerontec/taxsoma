@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.3.1"
+APP_VERSION = "0.3.2"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -854,10 +854,12 @@ class Api:
     def datev_anlage_v(self, path, pruefen=True):
         """Read a DATEV Buchungsstapel (EXTF, SKR04, e.g. from a property management), sum it up per
         line of the Anlage V and save the result to <daten>/anlage_v. pruefen: ERiC checks an ESt XML
-        of a fictitious test person that contains this Anlage V (test merker, nothing is sent)."""
+        of a fictitious test person that contains this Anlage V (test merker, nothing is sent).
+        Object data (location, Aktenzeichen, living area) come from <name>_objekt.json next to the CSV."""
         import datev_import
         head, bk = datev_import.parse_extf(path)
         res = datev_import.anlage_v(head, bk)
+        datev_import.load_objekt(path, res)   # <name>_objekt.json next to the CSV, if any
         name = re.sub(r"\W+", "_", f"anlage_v{res['jahr']}_{res['bezeichnung']}").strip("_")
         base = self._out("anlage_v", name)
         os.makedirs(os.path.dirname(base), mode=0o700, exist_ok=True)

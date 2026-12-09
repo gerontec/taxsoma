@@ -165,7 +165,7 @@ td:first-child { color:var(--muted); width:34%; }
 <section id="datev">
   <div class="card">
     <h2>DATEV importieren → Anlage V (Vermietung)</h2>
-    <p class="note">Buchungsstapel im DATEV-Format (EXTF, Kontenrahmen SKR04), z. B. aus der Hausverwaltung (Reiter „DATEV Export“). taxsoma summiert die Konten je Zeile der Anlage V: Mieteinnahmen, Umlagen, AfA, Schuldzinsen, Erhaltung, Betriebs-, Verwaltungs- und sonstige Kosten. Bank- und Kautionskonten bleiben außen vor, unbekannte Konten werden gemeldet. Die Prüfung baut eine Steuererklärung für eine erfundene Testperson mit dieser Anlage V und lässt sie von ERiC prüfen – gesendet wird nichts, Ihre eigene Erklärung bleibt unverändert.</p>
+    <p class="note">Buchungsstapel im DATEV-Format (EXTF, Kontenrahmen SKR04), z. B. aus der Hausverwaltung (Reiter „DATEV Export“). taxsoma summiert die Konten je Zeile der Anlage V: Mieteinnahmen, Umlagen, AfA, Schuldzinsen, Erhaltung, Betriebs-, Verwaltungs- und sonstige Kosten. Bank- und Kautionskonten bleiben außen vor, unbekannte Konten werden gemeldet. Die Prüfung baut eine Steuererklärung für eine erfundene Testperson mit dieser Anlage V und lässt sie von ERiC prüfen – gesendet wird nichts, Ihre eigene Erklärung bleibt unverändert. Liegt neben der CSV die Datei <code>…_objekt.json</code> der Hausverwaltung (Lage, Aktenzeichen laut Grundsteuermessbescheid, Gesamtwohnfläche), wird sie automatisch übernommen.</p>
     <div class="row"><input id="dCsv" readonly placeholder="keine Datei"><button class="ghost" id="dOpen">Öffnen …</button></div>
     <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="dCheck" style="width:auto" checked> mit ERiC prüfen</label>
     <button id="dRun" disabled>Importieren</button>

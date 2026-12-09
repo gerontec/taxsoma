@@ -101,6 +101,32 @@ def parse_extf(data):
     return head, out
 
 
+def load_objekt(csv_path, res=None):
+    """Object master data the Buchungsstapel cannot carry (location, Aktenzeichen laut
+    Grundsteuermessbescheid, total living area): <name>_objekt.json next to the CSV, as written by the
+    property management (format hv-anlage-v-objekt). Returns the object dict or None; with res it is
+    stored in res["objekt"] and problems go to res["warnungen"]."""
+    path = re.sub(r"\.csv$", "", csv_path, flags=re.I) + "_objekt.json"
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        d = json.load(f)
+    obs = d.get("objekte") or []
+    warn = res["warnungen"] if res is not None else []
+    if d.get("jahr") and res is not None and int(d["jahr"]) != res["jahr"]:
+        warn.append(f"Objektangaben {os.path.basename(path)} sind für {d['jahr']}, der Buchungsstapel für {res['jahr']}.")
+    if len(obs) != 1:
+        warn.append(f"{os.path.basename(path)}: {len(obs)} Objekte, die Anlage V braucht genau eines - nicht übernommen.")
+        return None
+    o = obs[0]
+    for k, t in (("aktenzeichen", "Aktenzeichen laut Grundsteuermessbescheid"), ("gesamtwohnflaeche", "Gesamtwohnfläche")):
+        if not o.get(k):
+            warn.append(f"Objektangaben: {t} fehlt (Stammdaten der Hausverwaltung).")
+    if res is not None:
+        res["objekt"] = o
+    return o
+
+
 def anlage_v(head, bookings):
     """Sums per Anlage V position (EUR, cent exact), per account, plus warnings."""
     bal = defaultdict(float)
@@ -154,7 +180,7 @@ def v_entries(res, objekt=None):
            # use of the object, 1 = yes / 2 = no; a property management lets long term: no, no, no
            e("E0700703", str(o.get("ferienwohnung", 2))), e("E0700704", str(o.get("angehoerige", 2))),
            e("E0700705", str(o.get("kurzfristig", 2))),
-           e("E0700104", int(o["gesamtwohnflaeche"]) if o.get("gesamtwohnflaeche") else None)]
+           e("E0700702", int(round(o["gesamtwohnflaeche"])) if o.get("gesamtwohnflaeche") else None)]   # Z. 11
     if P["miete"]["betrag"]:
         out += [e("E0701202", o.get("bezeichnung", "Wohnungen lt. Aufstellung")), e("E0700201", eur(P["miete"]["betrag"])),
                 e("E0700206", eur(P["miete"]["betrag"]))]
@@ -203,7 +229,7 @@ def check(res, eric, objekt=None, pdf=None):
     import est_xml
     year = res["jahr"]
     idnr = _test_idnr()
-    objekt = objekt or {"strasse": "Teststraße 1", "plz": "80333", "ort": "München"}
+    objekt = objekt or res.get("objekt") or {"strasse": "Teststraße 1", "plz": "80333", "ort": "München"}
     general = {"person_a": {"idnr": idnr, "birth": "01.01.1970", "name": "Testfall", "first_name": "Anlage V",
                             "religion": "VD", "occupation": "Vermieter"},
                "person_b": {"idnr": ""},
@@ -250,6 +276,10 @@ def fmt_summary(res):
     L += ["", f"  {'Summe Einnahmen (Z. 32)':<62} {eur(res['einnahmen'])}",
           f"  {'Summe Werbungskosten (Z. 83)':<62} {eur(res['werbungskosten'])}",
           f"  {'Überschuss (Z. 85)':<62} {eur(res['ueberschuss'])}"]
+    o = res.get("objekt")
+    if o:
+        L.append(f"  Objekt: {o.get('strasse') or ''}, {o.get('plz') or ''} {o.get('ort') or ''} · Aktenzeichen "
+                 f"{o.get('aktenzeichen') or '–'} · Wohnfläche {o.get('gesamtwohnflaeche') or '–'} m²")
     if res["ignoriert"]:
         L.append("  nicht übernommen (Bestandskonten): " + ", ".join(f"{k} {v:+.2f}" for k, v in res["ignoriert"].items()))
     L += [f"  ! {w}" for w in res["warnungen"]]
@@ -261,6 +291,7 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     head, bk = parse_extf(sys.argv[1])
     res = anlage_v(head, bk)
+    load_objekt(sys.argv[1], res)
     print(fmt_summary(res))
     if "--json" in sys.argv:
         out = sys.argv[sys.argv.index("--json") + 1]
