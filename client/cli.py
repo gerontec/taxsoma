@@ -163,8 +163,28 @@ def parse(args, schema):
 
 
 def main(api, argv):
-    """argv without the program name. Returns the exit code."""
+    """argv without the program name. Returns the exit code. Never raises: in the windowed Windows build
+    an unhandled exception opens an error dialog, which hangs an ssh or scheduled-task call forever."""
     attach_console()
+    # Windows writes redirected output (pipe, ssh, > file) in the ANSI code page (cp1252): "→" and
+    # many other characters would raise; the command line always writes UTF-8
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
+    try:
+        return _main(api, argv)
+    except Exception as e:   # noqa: BLE001 - last resort, see docstring
+        import traceback
+        if sys.stderr is not None:
+            traceback.print_exc()
+            print(f"Fehler: {type(e).__name__}: {e}", file=sys.stderr)
+        return 1
+
+
+def _main(api, argv):
     tools = _tools()
     if not argv or argv[0] in ("hilfe", "help", "-h", "--help", "befehle", "tools"):
         return usage(tools, argv[1] if len(argv) > 1 else None)
