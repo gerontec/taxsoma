@@ -57,6 +57,7 @@ td:first-child { color:var(--muted); width:34%; }
   <button data-tab="scan">Belege vom Handy</button>
   <button data-tab="postfach">Postfach</button>
   <button data-tab="brief">Brief ans Finanzamt</button>
+  <button data-tab="log">Log</button>
 </nav>
 <main>
 
@@ -266,6 +267,17 @@ td:first-child { color:var(--muted); width:34%; }
   <div class="card"><h2>Empfangen</h2><div id="scanList" class="note">noch keine</div></div>
 </section>
 
+<section id="log">
+  <div class="card">
+    <h2>Log</h2>
+    <p class="note">Bei jedem Programmstart und vor jeder Verbindung zu ELSTER misst taxsoma den Weg zum Server <b>datenannahme.elster.de</b>: Namensauflösung, Verbindungszeit zu Port 443 und Traceroute. Viele Router und ELSTER selbst beantworten Traceroute nicht; Zeilen mit „*“ sind dann normal. Entscheidend ist die TCP-Zeile. Es wird nichts übertragen, das Log bleibt auf diesem Rechner.</p>
+    <div class="row"><div style="flex:1"><label for="lWhich">Log</label><select id="lWhich">
+      <option value="netz">Weg zu ELSTER (Traceroute)</option><option value="update">Programm-Update</option><option value="eric">ERiC</option></select></div></div>
+    <div class="row"><button id="lTrace" class="primary">Jetzt messen</button><button id="lReload">Aktualisieren</button><span id="lState" class="note"></span></div>
+    <pre id="lOut" style="max-height:60vh"></pre>
+    <p class="note" id="lPath"></p>
+  </div>
+</section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -667,6 +679,28 @@ $('bSend').onclick = async () => {
 document.querySelector('nav [data-tab=brief]').addEventListener('click', bLoad);
 
 // ---------- Belege vom Handy ----------
+let logTimer = null;
+async function logRefresh() {
+  const r = await api.log_read($('lWhich').value);
+  if (!r.ok) { $('lOut').textContent = ''; $('lState').innerHTML = fail(r); return; }
+  const out = $('lOut'), atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 20;
+  out.textContent = r.text || '(noch leer)';
+  if (atEnd) out.scrollTop = out.scrollHeight;
+  $('lPath').textContent = 'Datei: ' + r.path;
+  $('lState').textContent = r.running ? ' Messung läuft …' : '';
+  clearTimeout(logTimer);
+  if (r.running && document.querySelector('nav [data-tab=log]').classList.contains('on')) logTimer = setTimeout(logRefresh, 2000);
+}
+document.querySelector('nav [data-tab=log]').addEventListener('click', logRefresh);
+$('lWhich').onchange = logRefresh;
+$('lReload').onclick = logRefresh;
+$('lTrace').onclick = async () => {
+  $('lWhich').value = 'netz';
+  const r = await api.log_trace();
+  if (!r.ok) { $('lState').innerHTML = fail(r); return; }
+  setTimeout(logRefresh, 300);
+};
+
 async function scanRefresh() {
   const r = await api.scan_status();
   if (!r.ok) { $('scanState').innerHTML = fail(r); return; }

@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.3.6"
+APP_VERSION = "0.3.7"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -83,6 +83,7 @@ if FROZEN and not os.environ.get("TAXSOMA_VERSION"):
 
 import eric_lib  # noqa: E402  (needs ERIC_HERSTELLER_ID set first)
 import gst_by_xml  # noqa: E402
+import netlog  # noqa: E402
 
 
 def config_dir():
@@ -235,6 +236,7 @@ class Api:
         return os.path.join(self._settings.get("out_dir"), *parts)
 
     def _need_pin(self):
+        netlog.run_background(config_dir(), "vor ELSTER-Verbindung")  # never delays the call
         cert = self._settings.get("cert")
         if not cert:
             raise RuntimeError("Keine Zertifikatsdatei (.pfx) gewählt")
@@ -877,6 +879,25 @@ class Api:
             out["check"], out["ok"] = r, r["ok"]
         return out
 
+    # ---------- logs ("Log" tab) ----------
+    @_wrap
+    def log_read(self, which="netz"):
+        """Text of a log for the "Log" tab: netz (route to ELSTER), update, eric."""
+        d = config_dir()
+        path = {"netz": netlog.log_path(d), "update": os.path.join(d, "update.log"),
+                "eric": os.path.join(d, "eric-log", "eric.log")}.get(which)
+        if path is None:
+            raise ValueError(f"unbekanntes Log {which}")
+        return {"ok": True, "path": path, "text": netlog.tail(path), "running": netlog.running()}
+
+    @_wrap
+    def log_trace(self):
+        """Measure the route to ELSTER now (in the background); the tab polls log_read."""
+        if netlog.running():
+            return {"ok": True, "started": False, "running": True}
+        netlog.run_background(config_dir(), "manuell")
+        return {"ok": True, "started": True, "running": True}
+
     # ---------- auto save of the window state ----------
     @_wrap
     def ui_state_load(self):
@@ -1232,6 +1253,7 @@ def main(argv):
     with open(ui_path(), encoding="utf-8") as f:
         page = f.read()
     # html= instead of a file path: pywebview then starts no local HTTP server (no open port)
+    netlog.run_background(config_dir(), "Programmstart")
     width, height = window_size(webview)
     api._window = webview.create_window(f"taxsoma {APP_VERSION}", html=page, js_api=api,
                                        width=width, height=height,
