@@ -19,13 +19,14 @@ Endpoints:
 Env: ERIC_HOME, ERIC_LOG_DIR, TAXSOMA_RATE (requests per minute and client, default 30).
 """
 import glob
+import datetime as dt
 import os
 import threading
 import time
 from collections import defaultdict, deque
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
 import erbst_calc
@@ -146,6 +147,25 @@ def _clean_logs():
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(os.path.join(HERE, "static", "index.html"))
+
+
+SITE = "https://taxsoma.heissa.de"
+
+
+@app.get("/robots.txt", include_in_schema=False)
+def robots():
+    # crawlers: the start page and the API description, not the API endpoints themselves
+    return PlainTextResponse("User-agent: *\nAllow: /$\nAllow: /docs\nAllow: /datenschutz-steuerverwaltung.txt\n"
+                             f"Disallow: /api/\n\nSitemap: {SITE}/sitemap.xml\n")
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def sitemap():
+    day = dt.date.fromtimestamp(os.path.getmtime(os.path.join(HERE, "static", "index.html"))).isoformat()
+    urls = "".join(f"<url><loc>{SITE}{p}</loc><lastmod>{day}</lastmod><priority>{pr}</priority></url>"
+                   for p, pr in (("/", "1.0"), ("/docs", "0.5")))
+    return Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                    f"{urls}</urlset>\n", media_type="application/xml")
 
 
 @app.get("/datenschutz-steuerverwaltung.txt", include_in_schema=False)
