@@ -236,11 +236,12 @@ class Node:
             c.to_xml(e)
 
 
-def build_e10(year, data):
+def build_e10(year, data, entries=None):
+    """entries: (vordruck, person, field, value) tuples; default build_map(data)"""
     db = FieldDB(year)
     root = Node("E10")
     forms_order = db.form_order()
-    for vordruck, person, nr, value in build_map(data):
+    for vordruck, person, nr, value in (build_map(data) if entries is None else entries):
         rowid, kontext, kz, text = db.field(vordruck, nr)
         pctx = db.person_contexts(vordruck)
         segments = [] if kontext == "unknown" else kontext.split("/")
@@ -282,9 +283,10 @@ def vorsatz(year, data, stnr13):
     return v
 
 
-def datenteil(year, stnr13):
-    data = est_calc.Data(est_prefill.load(year))
-    e10, db = build_e10(year, data)
+def datenteil(year, stnr13, data=None, entries=None):
+    """data: est_calc.Data (default: estYYYY.json); entries: see build_e10"""
+    data = data or est_calc.Data(est_prefill.load(year))
+    e10, db = build_e10(year, data, entries)
     v = vorsatz(year, data, stnr13)
     v.order = db.form_order().get("Vorsatz", 999) * 10**6
     e10.children.append(v)

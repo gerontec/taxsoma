@@ -118,6 +118,15 @@ TOOLS = [
      "inputSchema": {"type": "object", "required": ["data"], "properties": {
          "data": {"type": "object"},
          "real_case": {"type": "boolean", "default": False}}}},
+    {"name": "rental_income_datev",
+     "description": "Read a DATEV Buchungsstapel (EXTF CSV, SKR04, e.g. the 'DATEV Export' of a property management) "
+                    "and sum it up per line of the Anlage V (rental income): rent, Umlagen, AfA, interest, repairs, "
+                    "operating, administration and other costs, surplus. Balance sheet accounts (bank, deposits) "
+                    "are ignored, unknown accounts reported. check=true lets ERiC check an ESt XML of a fictitious "
+                    "test person containing this Anlage V (nothing is sent). Saves a JSON to the taxsoma folder.",
+     "inputSchema": {"type": "object", "required": ["path"], "properties": {
+         "path": {"type": "string", "description": "path of the EXTF_Buchungsstapel_*.csv"},
+         "check": {"type": "boolean", "default": True}}}},
     {"name": "list_sent",
      "description": "Submissions ELSTER accepted for real from this computer (Transferticket, time).",
      "inputSchema": {"type": "object", "properties": {}}},
@@ -187,6 +196,8 @@ def _call(api, name, a):
         return api.schenkung_build(a["data"], bool(a.get("real_case")))
     if name == "profit_statement_euer":
         return api.euer_build(a["data"], bool(a.get("real_case")))
+    if name == "rental_income_datev":
+        return api.datev_anlage_v(a["path"], bool(a.get("check", True)))
     if name == "list_sent":
         return {"ok": True, "sent": api.sent_list()}
     if name == "list_scans":

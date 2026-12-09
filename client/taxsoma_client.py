@@ -34,7 +34,8 @@ ERIC_HINWEISE = 610001003  # plausible, hints only
 FILE_TYPES = {"cert": ["ELSTER Zertifikat (*.pfx;*.p12)", "Alle Dateien (*.*)"],
               "xml": ["ELSTER XML (*.xml)", "Alle Dateien (*.*)"],
               "json": ["JSON (*.json)", "Alle Dateien (*.*)"],
-              "pdf": ["PDF Beleg (*.pdf)", "Alle Dateien (*.*)"]}
+              "pdf": ["PDF Beleg (*.pdf)", "Alle Dateien (*.*)"],
+              "csv": ["DATEV Buchungsstapel (*.csv)", "Alle Dateien (*.*)"]}
 CONSENT_VERSION = "eric-lizenz-5-v1"  # bump when the notices change: users confirm again
 DATENSCHUTZ_HINWEIS = (
     "Mit dieser Software werden personenbezogene Daten im Sinne des Art. 4 Nr. 1 Datenschutzgrundverordnung "
@@ -847,6 +848,32 @@ class Api:
     @_wrap
     def schenkung_build_ui(self, json_path, echt):
         return self.schenkung_build(json_path, bool(echt))
+
+    # ---------- DATEV Buchungsstapel -> Anlage V ----------
+    @_wrap
+    def datev_anlage_v(self, path, pruefen=True):
+        """Read a DATEV Buchungsstapel (EXTF, SKR04, e.g. from a property management), sum it up per
+        line of the Anlage V and save the result to <daten>/anlage_v. pruefen: ERiC checks an ESt XML
+        of a fictitious test person that contains this Anlage V (test merker, nothing is sent)."""
+        import datev_import
+        head, bk = datev_import.parse_extf(path)
+        res = datev_import.anlage_v(head, bk)
+        name = re.sub(r"\W+", "_", f"anlage_v{res['jahr']}_{res['bezeichnung']}").strip("_")
+        base = self._out("anlage_v", name)
+        os.makedirs(os.path.dirname(base), mode=0o700, exist_ok=True)
+        private_write(base + ".json", json.dumps(res, ensure_ascii=False, indent=1))
+        out = {"ok": True, "path": base + ".json", "summary": res, "text": datev_import.fmt_summary(res)}
+        if pruefen:
+            import est_xml
+            fdb = os.path.join(self._settings.get("eric_dir") or "", "ericfelder.db3")
+            if os.path.exists(fdb):
+                est_xml.FieldDB.__init__.__defaults__ = (fdb,)
+            r = datev_import.check(res, self.eric())
+            if r.get("xml"):
+                private_write(base + "_testfall.xml", r.pop("xml"))
+                out["xml"] = base + "_testfall.xml"
+            out["check"], out["ok"] = r, r["ok"]
+        return out
 
     # ---------- Anlage EÜR ----------
     def euer_build(self, data, echt=False):

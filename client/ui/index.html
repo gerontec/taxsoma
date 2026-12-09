@@ -51,6 +51,7 @@ td:first-child { color:var(--muted); width:34%; }
   <button data-tab="gst">Grundsteuer Bayern</button>
   <button data-tab="erbst">Schenkung &amp; Erbschaft</button>
   <button data-tab="euer">EÜR</button>
+  <button data-tab="datev">DATEV → Anlage V</button>
   <button data-tab="vast">Belege abrufen</button>
   <button data-tab="scan">Belege vom Handy</button>
   <button data-tab="postfach">Postfach</button>
@@ -158,6 +159,17 @@ td:first-child { color:var(--muted); width:34%; }
     <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="uEcht" style="width:auto"> Echtfall (ohne Testmerker)</label>
     <button id="uBuild" disabled>EÜR erzeugen und prüfen</button>
     <div id="uOut"></div>
+  </div>
+</section>
+
+<section id="datev">
+  <div class="card">
+    <h2>DATEV importieren → Anlage V (Vermietung)</h2>
+    <p class="note">Buchungsstapel im DATEV-Format (EXTF, Kontenrahmen SKR04), z. B. aus der Hausverwaltung (Reiter „DATEV Export“). taxsoma summiert die Konten je Zeile der Anlage V: Mieteinnahmen, Umlagen, AfA, Schuldzinsen, Erhaltung, Betriebs-, Verwaltungs- und sonstige Kosten. Bank- und Kautionskonten bleiben außen vor, unbekannte Konten werden gemeldet. Die Prüfung baut eine Steuererklärung für eine erfundene Testperson mit dieser Anlage V und lässt sie von ERiC prüfen – gesendet wird nichts, Ihre eigene Erklärung bleibt unverändert.</p>
+    <div class="row"><input id="dCsv" readonly placeholder="keine Datei"><button class="ghost" id="dOpen">Öffnen …</button></div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="dCheck" style="width:auto" checked> mit ERiC prüfen</label>
+    <button id="dRun" disabled>Importieren</button>
+    <div id="dOut"></div>
   </div>
 </section>
 
@@ -495,6 +507,16 @@ $('eBuild').onclick = async () => {
     (r.ok ? '' : `<pre>${esc(c.plausi || c.schema || '')}</pre>`) + erbstTable(r.steuer) +
     (r.ok ? '<button id="eToSend">Zu „Prüfen &amp; Senden“</button>' : '');
   if (r.ok) $('eToSend').onclick = () => { document.querySelector('nav [data-tab=xml]').click(); $('xmlArt').value = r.datenart; loadXml(r.path); };
+};
+
+// ---------- DATEV -> Anlage V ----------
+$('dOpen').onclick = async () => { const r = await api.open_file('csv'); if (r.ok && r.path) { $('dCsv').value = r.path; $('dRun').disabled = false; } };
+$('dRun').onclick = async () => {
+  const r = await call($('dRun'), () => api.datev_anlage_v($('dCsv').value, $('dCheck').checked));
+  if (!r.summary) { $('dOut').innerHTML = fail(r); return; }
+  const c = r.check;
+  $('dOut').innerHTML = (c ? `<p class="${c.ok ? 'ok' : 'err'}">${c.ok ? 'ERiC: Anlage V fehlerfrei (Testfall, nicht gesendet)' : 'ERiC meldet Fehler'}</p>` + (c.ok ? '' : `<pre>${esc(String(c.result || ''))}</pre>`) : '') +
+    `<pre>${esc(r.text)}</pre><p class="note">Gespeichert: ${esc(r.path)}</p>`;
 };
 
 // ---------- Anlage EÜR ----------
