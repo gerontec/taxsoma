@@ -9,3 +9,4 @@ build/*
 !build/*.sh
 !build/*.py
 !build/*.txt
+!build/*.cmd
