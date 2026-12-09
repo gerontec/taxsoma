@@ -52,6 +52,7 @@ td:first-child { color:var(--muted); width:34%; }
   <button data-tab="erbst">Schenkung &amp; Erbschaft</button>
   <button data-tab="euer">EÜR</button>
   <button data-tab="datev">DATEV → Anlage V</button>
+  <button data-tab="kap">Bank → Anlage KAP</button>
   <button data-tab="vast">Belege abrufen</button>
   <button data-tab="scan">Belege vom Handy</button>
   <button data-tab="postfach">Postfach</button>
@@ -170,6 +171,17 @@ td:first-child { color:var(--muted); width:34%; }
     <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="dCheck" style="width:auto" checked> mit ERiC prüfen</label>
     <button id="dRun" disabled>Importieren</button>
     <div id="dOut"></div>
+  </div>
+</section>
+
+<section id="kap">
+  <div class="card">
+    <h2>Bankbescheinigungen → Anlage KAP (Kapitalerträge)</h2>
+    <p class="note">Banken melden ihre Steuerbescheinigungen nicht an den ELSTER-Belegabruf – Quelle ist das PDF der Bank. taxsoma liest die Erträgnisaufstellung mit den KAP-Spalten (bisher flatexDEGIRO, z. B. Mitarbeiteraktien über EquatePlus) und übernimmt die amtlichen Beträge centgenau in die Anlage KAP Ihrer Steuererklärung (<code>est/estJJJJ.json</code>): Kapitalerträge (Zeile 7), Gewinne aus Aktienverkäufen (8), nicht ausgeglichene Verluste (12/13), Sparer-Pauschbetrag (16), Kapitalertragsteuer, Soli, Kirchensteuer und ausländische Steuern (37–41). Mehrere Banken werden addiert. Die Bescheinigung ist maßgeblich: abweichende Werte werden korrigiert, der alte Wert bleibt als Referenz erhalten.</p>
+    <div class="row"><input id="kPdfs" readonly placeholder="keine Datei"><button class="ghost" id="kOpen">PDF hinzufügen …</button><button class="ghost" id="kClear">Leeren</button></div>
+    <label for="kYear">Steuerjahr (leer = Jahr laut Bescheinigung)</label><input id="kYear" inputmode="numeric" placeholder="z. B. 2025">
+    <div class="row"><button class="ghost" id="kDry" disabled>Nur anzeigen</button><button id="kRun" disabled>In die Erklärung übernehmen</button></div>
+    <div id="kOut"></div>
   </div>
 </section>
 
@@ -518,6 +530,20 @@ $('dRun').onclick = async () => {
   $('dOut').innerHTML = (c ? `<p class="${c.ok ? 'ok' : 'err'}">${c.ok ? 'ERiC: Anlage V fehlerfrei (Testfall, nicht gesendet)' : 'ERiC meldet Fehler'}</p>` + (c.ok ? '' : `<pre>${esc(String(c.result || ''))}</pre>`) : '') +
     `<pre>${esc(r.text)}</pre><p class="note">Gespeichert: ${esc(r.path)}</p>`;
 };
+
+// ---------- Bank statements -> Anlage KAP ----------
+let kFiles = [];
+const kShow = () => { $('kPdfs').value = kFiles.map(f => f.split(/[\\/]/).pop()).join(', '); $('kRun').disabled = $('kDry').disabled = !kFiles.length; };
+$('kOpen').onclick = async () => { const r = await api.open_file('pdf'); if (r.ok && r.path && !kFiles.includes(r.path)) { kFiles.push(r.path); kShow(); } };
+$('kClear').onclick = () => { kFiles = []; kShow(); $('kOut').innerHTML = ''; };
+const kGo = async (btn, dry) => {
+  const r = await call(btn, () => api.kap_import(kFiles, $('kYear').value || null, dry));
+  if (!r.ok) { $('kOut').innerHTML = fail(r); return; }
+  const n = (r.neu || []).length + (r.korrigiert || []).length + (r.aktualisiert || []).length;
+  $('kOut').innerHTML = `<p class="ok">${dry ? 'Vorschau – nichts geändert' : (n ? n + ' Feld(er) übernommen' : 'Erklärung war schon aktuell')} · ${esc(r.est)}</p><pre>${esc(r.text)}</pre>`;
+};
+$('kDry').onclick = () => kGo($('kDry'), true);
+$('kRun').onclick = () => kGo($('kRun'), false);
 
 // ---------- Anlage EÜR ----------
 const euro = v => (v == null ? '' : Number(v).toLocaleString('de-DE', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' €');

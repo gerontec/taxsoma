@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.3.2"
+APP_VERSION = "0.3.3"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -876,6 +876,22 @@ class Api:
                 out["xml"] = base + "_testfall.xml"
             out["check"], out["ok"] = r, r["ok"]
         return out
+
+    # ---------- Anlage KAP from bank statements ----------
+    @_wrap
+    def kap_import(self, paths, year=None, dry_run=False):
+        """Read bank statements of capital income (PDF, Ertraegnisaufstellung with KAP columns, e.g.
+        flatexDEGIRO / EquatePlus) and book the official amounts into the Anlage KAP of est/estYYYY.json.
+        The bank statement is authoritative: differing values are corrected, the old value is kept as
+        "reference". year: default the year printed on the (first) statement."""
+        import kap_import
+        if isinstance(paths, str):
+            paths = [paths]
+        y = int(year) if year else next((kap_import.parse(p)["jahr"] for p in paths), None)
+        if not y:
+            raise RuntimeError("Steuerjahr nicht erkennbar – bitte angeben")
+        r = kap_import.run(y, paths, self._out("est", f"est{y}.json"), dry_run=bool(dry_run))
+        return {"ok": True, **r, "text": kap_import.fmt_report(r)}
 
     # ---------- Anlage EÜR ----------
     def euer_build(self, data, echt=False):

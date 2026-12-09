@@ -307,15 +307,18 @@ def _field(form, line, kz, label):
     return None
 
 
-def apply(est, booking, stamp=None):
-    """Book into est (in place). Returns {neu, aktualisiert, gleich, abweichungen}."""
+def apply(est, booking, stamp=None, source_prefix="Belegabruf", overwrite=False):
+    """Book into est (in place). Returns {neu, aktualisiert, gleich, abweichungen}.
+    source_prefix names the import in each field's "source" (kap_import: "Bankbescheinigung").
+    overwrite: the receipt is authoritative, a differing own value is replaced ("korrigiert"; the old
+    value stays in the field as "reference")."""
     stamp = stamp or dt.datetime.now().isoformat(timespec="seconds")
-    res = {"neu": [], "aktualisiert": [], "gleich": [], "abweichungen": []}
+    res = {"neu": [], "aktualisiert": [], "gleich": [], "abweichungen": [], "korrigiert": []}
     for (form, person, line, kz), f in sorted(booking.fields.items(), key=lambda x: str(x[0])):
         value = f["value"]
         if isinstance(value, float) and value.is_integer():
             value = int(value) if kz != "120" else value
-        source = "Belegabruf: " + ", ".join(f["sources"])
+        source = f"{source_prefix}: " + ", ".join(f["sources"])
         frm = _form(est, form, person)
         fld = _field(frm, line, kz, f["label"])
         item = {"form": form, "person": person, "zeile": line, "kz": kz, "text": f["label"], "beleg": value,
@@ -327,15 +330,21 @@ def apply(est, booking, stamp=None):
             continue
         old = fld.get("value")
         # whole-euro entries (WISO, paper form) against receipts with cents: below 1 euro is rounding
-        same = old not in (None, "") and abs(amount(old) - amount(value)) < (1 if kz != "168" else 0.5)
+        # with overwrite (official values of a bank statement) only the exact cent amount counts as equal
+        tol = 0.005 if overwrite else (1 if kz != "168" else 0.5)
+        same = old not in (None, "") and abs(amount(old) - amount(value)) < tol
         if same:
             fld.setdefault("source", source)
             res["gleich"].append(item)
-        elif old in (None, "", 0) or fld.get("kind") == "edata" or str(fld.get("source", "")).startswith("Belegabruf"):
+        elif old in (None, "", 0) or fld.get("kind") == "edata" or str(fld.get("source", "")).startswith(source_prefix):
             if old not in (None, "", 0) and "reference" not in fld:
                 fld["reference"] = old
             fld.update(value=value, source=source, imported=stamp)
             res["aktualisiert" if old not in (None, "", 0) else "neu"].append(dict(item, bisher=old))
+        elif overwrite:
+            fld.setdefault("reference", old)
+            fld.update(value=value, source=source, imported=stamp, kind="edata")
+            res["korrigiert"].append(dict(item, bisher=old))
         else:
             res["abweichungen"].append(dict(item, eigener_wert=old))
     return res

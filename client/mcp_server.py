@@ -127,6 +127,17 @@ TOOLS = [
      "inputSchema": {"type": "object", "required": ["path"], "properties": {
          "path": {"type": "string", "description": "path of the EXTF_Buchungsstapel_*.csv"},
          "check": {"type": "boolean", "default": True}}}},
+    {"name": "capital_income_kap",
+     "description": "Import bank statements of capital income (PDF 'Ertraegnisaufstellung' with KAP columns, e.g. "
+                    "flatexDEGIRO / EquatePlus employee shares) into the Anlage KAP of the income tax return "
+                    "est/estYYYY.json: capital income (line 7), gains from shares (8), losses (12/13), saver's "
+                    "allowance used (16), withheld capital gains tax, Soli, church tax, foreign taxes (37-41). The "
+                    "official amounts of the bank overwrite differing values (old value kept as reference). "
+                    "dry_run=true only reports. Nothing is sent.",
+     "inputSchema": {"type": "object", "required": ["paths"], "properties": {
+         "paths": {"type": "array", "items": {"type": "string"}, "description": "PDF files of the bank statements"},
+         "year": {"type": "integer", "description": "tax year (default: year printed on the statement)"},
+         "dry_run": {"type": "boolean", "default": False}}}},
     {"name": "list_sent",
      "description": "Submissions ELSTER accepted for real from this computer (Transferticket, time).",
      "inputSchema": {"type": "object", "properties": {}}},
@@ -198,6 +209,8 @@ def _call(api, name, a):
         return api.euer_build(a["data"], bool(a.get("real_case")))
     if name == "rental_income_datev":
         return api.datev_anlage_v(a["path"], bool(a.get("check", True)))
+    if name == "capital_income_kap":
+        return api.kap_import(a["paths"], a.get("year"), bool(a.get("dry_run")))
     if name == "list_sent":
         return {"ok": True, "sent": api.sent_list()}
     if name == "list_scans":

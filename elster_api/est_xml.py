@@ -103,14 +103,14 @@ def build_map(d):
         ("N_DHH", "A", "E0206805", d.get("N-DHF", "510", "A")),
         ("N_DHH", "A", "E0207611", d.get("N-DHF", "530", "A")),
         # Kapitalertraege
-        ("KAP", "A", "E1900501", d.get("KAP", "202", "A")),
-        ("KAP", "A", "E1900701", d.get("KAP", "210", "A")),
-        ("KAP", "A", "E1900901", d.get("KAP", "212", "A")),
-        ("KAP", "A", "E1901401", d.get("KAP", "217", "A")),
-        ("KAP", "A", "E1901402", d.get("KAP", "218", "A")),
-        ("KAP", "A", "E1904701", d.get("KAP", "280", "A")),
-        ("KAP", "A", "E1904901", d.get("KAP", "281", "A")),
-        ("KAP", "A", "E1904801", d.get("KAP", "282", "A")),
+    ] + [
+        # Anlage KAP per person (bank statements: kap_import.py; lines without a WISO Kz carry the ELSTER number)
+        ("KAP", p, e, d.get("KAP", kz, p, default=None)) for p in ("A", "B") for e, kz in (
+            ("E1900501", "202"), ("E1900701", "210"), ("E1900901", "212"), ("E1901101", "E1901101"),
+            ("E1901201", "E1901201"), ("E1901301", "E1901301"), ("E1901401", "217"), ("E1901402", "218"),
+            ("E1904701", "280"), ("E1904901", "281"), ("E1904801", "282"), ("E1905001", "E1905001"),
+            ("E1905101", "E1905101"))
+    ] + [
         # Rente
         ("R", "B", "E1800301", d.get("R", "101", "B")),
         ("R", "B", "E1800606", d.get("R", "102", "B")),
