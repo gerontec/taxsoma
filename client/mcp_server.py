@@ -243,6 +243,11 @@ def _reply(mid, result=None, error=None):
 
 def serve(api, version):
     """Read JSON-RPC requests from stdin until EOF. Everything else printed goes to stderr."""
+    # MCP stdio is UTF-8; on Windows Python would use the ANSI code page (cp1252) for pipes and
+    # write "ä" as one byte 0xE4, which clients cannot decode
+    for stream in (sys.stdin, sys.__stdout__, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace" if stream is sys.stderr else "strict")
     stdin = sys.stdin
     for line in stdin:
         line = line.strip()
