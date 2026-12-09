@@ -3,7 +3,7 @@
 
   python3 datev_import.py EXTF_Buchungsstapel.csv            summary per Anlage V line
   python3 datev_import.py EXTF_...csv --json out.json        ... and save it
-  python3 datev_import.py EXTF_...csv --check                ... and let ERiC check an ESt XML that
+  python3 datev_import.py EXTF_...csv --check [--pdf p.pdf]  ... and let ERiC check an ESt XML that
                                                              contains this Anlage V (fictitious test
                                                              person, test merker, nothing is sent)
 
@@ -142,12 +142,19 @@ def anlage_v(head, bookings):
 
 def v_entries(res, objekt=None):
     """(vordruck, person, field, value) tuples of the Anlage V for est_xml.build_e10.
-    objekt: {strasse, plz, ort, bezeichnung, wohnflaeche}. Amounts in full euros."""
+    objekt: {strasse, plz, ort, aktenzeichen, bezeichnung, wohnflaeche, gesamtwohnflaeche, lfd_nr,
+    ferienwohnung, angehoerige, kurzfristig (1 = yes, 2 = no; default 2)}. Amounts in full euros."""
     o = objekt or {}
     P = res["positionen"]
     e = lambda f, v: ("V", None, f, v)
     eur = lambda v: int(round(v))
-    out = [e("E0700407", o.get("strasse")), e("E0700503", o.get("plz")), e("E0700504", o.get("ort"))]
+    out = [e("Laufende_Nummer_V", str(o.get("lfd_nr", 1))),
+           e("E0700407", o.get("strasse")), e("E0700503", o.get("plz")), e("E0700504", o.get("ort")),
+           e("E0700605", o.get("aktenzeichen")),
+           # use of the object, 1 = yes / 2 = no; a property management lets long term: no, no, no
+           e("E0700703", str(o.get("ferienwohnung", 2))), e("E0700704", str(o.get("angehoerige", 2))),
+           e("E0700705", str(o.get("kurzfristig", 2))),
+           e("E0700104", int(o["gesamtwohnflaeche"]) if o.get("gesamtwohnflaeche") else None)]
     if P["miete"]["betrag"]:
         out += [e("E0701202", o.get("bezeichnung", "Wohnungen lt. Aufstellung")), e("E0700201", eur(P["miete"]["betrag"])),
                 e("E0700206", eur(P["miete"]["betrag"]))]
@@ -179,8 +186,9 @@ def v_entries(res, objekt=None):
     return [x for x in out if x[3] not in (None, "")]
 
 
-def _test_idnr(base="1234567890"):
-    """11-digit tax id with a valid check digit (ISO 7064 MOD 11,10) - fictitious test person."""
+def _test_idnr(base="8601234578"):
+    """11-digit tax id with a valid check digit (ISO 7064 MOD 11,10) - fictitious test person.
+    In the first 10 digits exactly one digit occurs twice (here 8), the first is not 0."""
     p = 10
     for c in base:
         s = (int(c) + p) % 10 or 10
@@ -188,12 +196,14 @@ def _test_idnr(base="1234567890"):
     return base + str((11 - p) % 10)
 
 
-def check(res, eric, objekt=None):
-    """ERiC schema check of an ESt return (fictitious test person) that contains this Anlage V."""
+def check(res, eric, objekt=None, pdf=None):
+    """ERiC check of an ESt return (fictitious test person) that contains this Anlage V: schema check,
+    plus the plausibility checks when ERIC_HERSTELLER_ID is set. pdf: path for an ERiC print preview."""
     import est_calc
     import est_xml
     year = res["jahr"]
-    idnr = _test_idnr("4" + "2" * 9)
+    idnr = _test_idnr()
+    objekt = objekt or {"strasse": "Teststraße 1", "plz": "80333", "ort": "München"}
     general = {"person_a": {"idnr": idnr, "birth": "01.01.1970", "name": "Testfall", "first_name": "Anlage V",
                             "religion": "VD", "occupation": "Vermieter"},
                "person_b": {"idnr": ""},
@@ -201,11 +211,12 @@ def check(res, eric, objekt=None):
                "tax_office_bufa": "9198"}
     data = est_calc.Data({"general": general, "forms": []})
     a, adr = general["person_a"], general["address"]
-    base = [("ESt1A", None, "E0100001", "X"), ("ESt1A", None, "E0100081", a["idnr"]), ("ESt1A", None, "E0100401", a["birth"]),
+    base = [("ESt1A", None, "E0100001", "X"), ("ESt1A", None, "E0100401", a["birth"]),
             ("ESt1A", None, "E0100201", a["name"]), ("ESt1A", None, "E0100301", a["first_name"]),
             ("ESt1A", None, "E0100402", est_xml.RELIGION[a["religion"]]), ("ESt1A", None, "E0100403", a["occupation"]),
             ("ESt1A", None, "E0101104", adr["street"]), ("ESt1A", None, "E0101206", adr["house_no"]),
-            ("ESt1A", None, "E0100601", adr["zip"]), ("ESt1A", None, "E0100602", adr["city"])]
+            ("ESt1A", None, "E0100601", adr["zip"]), ("ESt1A", None, "E0100602", adr["city"]),
+            ("ESt1A", None, "E0102102", "DE02120300000000202051"), ("ESt1A", None, "E0101601", "X")]   # example IBAN
     (rc, stnr13), = eric.batch([["make_elster_stnr", "198/815/08152", "91", "9198"]]) if hasattr(eric, "batch") \
         else [eric.make_elster_stnr("198/815/08152", "91", "9198")]
     if rc != 0:
@@ -217,7 +228,16 @@ def check(res, eric, objekt=None):
     if rc != 0:
         return {"ok": False, "rc": rc, "result": full[:3000], "step": "create_th"}
     rc, out = eric.check_xml(full, f"ESt_{year}")
-    return {"ok": rc == 0, "rc": rc, "result": out, "xml": full}
+    result = {"ok": rc == 0, "rc": rc, "result": out, "xml": full, "plausi": False}
+    # plausibility checks of the tax administration (EricBearbeiteVorgang, validate + hints, never
+    # send) need an own manufacturer id; the desktop client carries one (hersteller_id.txt)
+    if rc == 0 and os.environ.get("ERIC_HERSTELLER_ID"):
+        args = (full, f"ESt_{year}") + ((False, None, None, pdf) if pdf and not hasattr(eric, "batch") else ())
+        rc, out, _ = eric.process(*args)
+        # 610001003 ERIC_GLOBAL_HINWEISE: plausible, only hints (e.g. missing Aktenzeichen)
+        result.update(ok=rc in (0, 610001003), hinweise=rc == 610001003, rc=rc, result=out, plausi=True,
+                      pdf=pdf if pdf and os.path.exists(pdf) else None)
+    return result
 
 
 def fmt_summary(res):
@@ -252,7 +272,10 @@ if __name__ == "__main__":
         wdir = os.environ.get("ERIC_WINE_DIR", os.path.expanduser("~/eric-win"))
         eric = (eric_lib.Eric(os.environ["ERIC_HOME"]) if os.environ.get("ERIC_HOME")
                 else eric_lib.WineEric(wdir, os.path.join(wdir, "python", "python.exe")))
-        r = check(res, eric)
-        print("\nERiC-Prüfung ESt_%d (Testfall, nichts gesendet): %s rc=%s" % (res["jahr"], "OK" if r["ok"] else "FEHLER", r["rc"]))
-        if not r["ok"]:
-            print(str(r["result"])[:3000])
+        pdf = sys.argv[sys.argv.index("--pdf") + 1] if "--pdf" in sys.argv else None
+        r = check(res, eric, pdf=pdf)
+        art = "Plausibilitätsprüfung (EricBearbeiteVorgang)" if r["plausi"] else "Schemaprüfung (EricCheckXML, keine Hersteller-ID)"
+        print("\nERiC %s ESt_%d, Testfall, nichts gesendet: %s rc=%s" % (
+            art, res["jahr"], ("OK mit Hinweisen" if r.get("hinweise") else "OK") if r["ok"] else "FEHLER", r["rc"]))
+        if r["result"]:
+            print(str(r["result"])[:6000])
