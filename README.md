@@ -9,6 +9,7 @@ quelloffen (MIT). Zertifikatsdatei (.pfx) und Kennwort verlassen den Rechner nie
 | **Webdienst** (nur prüfen und rechnen) | [taxsoma.heissa.de](https://taxsoma.heissa.de/) · API: [Swagger](https://taxsoma.heissa.de/docs) |
 | **KI-Assistent** | `taxsoma --mcp`: ein Agent (z. B. Claude Desktop) prüft und bereitet vor, gesendet wird erst nach Ihrer Bestätigung |
 | **Quellcode** | Desktop-Client [`client/`](client/), ELSTER-Anbindung und Fachlogik [`elster_api/`](elster_api/) |
+| **Abläufe** | [`workflow_howto.md`](workflow_howto.md): Belegabruf, Abrufberechtigung Ehepartner, Postfach-Archiv, Erklärungen, Nachrichten |
 
 Funktionen: Grundsteuer Bayern (Erklärung E88), Einkommensteuer-Berechnung, Prüfung beliebiger
 ELSTER-XML mit ERiC, Senden mit eigenem Zertifikat, Abruf der Belege (vorausgefüllte
