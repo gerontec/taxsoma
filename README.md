@@ -13,8 +13,28 @@ quelloffen (MIT). Zertifikatsdatei (.pfx) und Kennwort verlassen den Rechner nie
 
 Funktionen: Grundsteuer Bayern (Erklärung E88), Einkommensteuer-Berechnung, Prüfung beliebiger
 ELSTER-XML mit ERiC, Senden mit eigenem Zertifikat, Abruf der Belege (vorausgefüllte
-Steuererklärung). taxsoma nutzt ERiC, die Bibliothek der Finanzverwaltung; ELSTER ist eine Marke
+Steuererklärung), Anlage V aus einer Hausverwaltung (siehe unten). taxsoma nutzt ERiC, die Bibliothek der Finanzverwaltung; ELSTER ist eine Marke
 des Freistaats Bayern, taxsoma ist kein Produkt der Finanzverwaltung. Keine Steuerberatung.
+
+### Anlage V direkt aus der Hausverwaltung (ab 0.3.9)
+
+Der Desktop-Client holt die Vermietungsdaten eines Jahres mit **einem API-Aufruf** von der
+[Hausverwaltung](https://github.com/gerontec/hausverwaltung) – kein CSV-Download, keine Dateien von Hand:
+
+```
+GET <hausverwaltung>/api.php/anlage_v?year=2025     Header X-HV-Token: <token>
+→ Buchungsstapel (DATEV EXTF, SKR04) + Objektangaben (Lage, Aktenzeichen, Wohnfläche) + Warnungen
+```
+
+- **Fenster:** Reiter „DATEV → Anlage V“ → Adresse und API-Token eintragen, Jahr wählen, „Abrufen & prüfen“.
+- **Befehlszeile:** `taxsoma hv --year 2025` · **KI-Assistent (MCP):** Werkzeug `rental_income_hv`.
+- taxsoma summiert die Konten je Zeile der Anlage V (Mieten, Umlagen, AfA, Erhaltung, Betriebs- und
+  Verwaltungskosten …), zeigt Überschuss und Warnungen und lässt ERiC eine Erklärung mit einer
+  erfundenen Testperson prüfen – **gesendet wird nichts**.
+- Das Token erzeugt die Hausverwaltung (`php tools/api_token.php create <benutzer>`); taxsoma speichert
+  es nur in den eigenen Einstellungen (alternativ `HV_API_TOKEN` oder `~/.hv_api_token`). Abgerufene
+  Daten bleiben als Nachweis in `anlage_v/hv/` des Ablageordners.
+- Eine DATEV-Datei (z. B. von der Steuerberatung) lässt sich im selben Reiter weiter von Hand importieren.
 
 taxsoma ist aus dem eingestellten erica-Projekt des DigitalService hervorgegangen; dessen
 ursprüngliche Beschreibung folgt.
