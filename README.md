@@ -35,6 +35,8 @@ GET <hausverwaltung>/api.php/anlage_v?year=2025     Header X-HV-Token: <token>
   es nur in den eigenen Einstellungen (alternativ `HV_API_TOKEN` oder `~/.hv_api_token`). Abgerufene
   Daten bleiben als Nachweis in `anlage_v/hv/` des Ablageordners.
 - Eine DATEV-Datei (z. B. von der Steuerberatung) lässt sich im selben Reiter weiter von Hand importieren.
+- Ablaufdiagramm und Erläuterung: [`doc/Hausverwaltung_Datev.pdf`](doc/Hausverwaltung_Datev.pdf)
+  (Kopie; Quelle und Neubau im Repo der Hausverwaltung, `doc/make_datev_doc.sh`).
 
 taxsoma ist aus dem eingestellten erica-Projekt des DigitalService hervorgegangen; dessen
 ursprüngliche Beschreibung folgt.
