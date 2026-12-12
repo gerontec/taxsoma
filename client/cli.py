@@ -4,6 +4,7 @@
     taxsoma hilfe kap                              options of one command
     taxsoma kap --paths bank.pdf [--dry-run]       Anlage KAP from bank statements
     taxsoma datev --path EXTF_....csv              DATEV Buchungsstapel -> Anlage V
+    taxsoma hv --year 2025                         Anlage V straight from the property management (one API call)
     taxsoma steuer --year 2025                     income tax calculation of est/est2025.json
     taxsoma <command> --json '{"key": ...}'        arguments as one JSON object
     taxsoma <command> ... --ausgabe json           full result as JSON (default: readable text)
@@ -30,6 +31,7 @@ COMMANDS = {
     "schenkung": ("gift_tax_declaration", "Schenkungsteuererklärung erzeugen und prüfen"),
     "euer": ("profit_statement_euer", "Anlage EÜR erzeugen und prüfen"),
     "datev": ("rental_income_datev", "DATEV-Buchungsstapel → Anlage V (Vermietung)"),
+    "hv": ("rental_income_hv", "Anlage V direkt aus der Hausverwaltung abrufen (ein API-Aufruf)"),
     "kap": ("capital_income_kap", "Bankbescheinigungen (PDF) → Anlage KAP"),
     "gesendet": ("list_sent", "von diesem Rechner gesendete Erklärungen"),
     "scans": ("list_scans", "vom Handy empfangene Belege"),

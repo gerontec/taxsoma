@@ -127,6 +127,16 @@ TOOLS = [
      "inputSchema": {"type": "object", "required": ["path"], "properties": {
          "path": {"type": "string", "description": "path of the EXTF_Buchungsstapel_*.csv"},
          "check": {"type": "boolean", "default": True}}}},
+    {"name": "rental_income_hv",
+     "description": "Anlage V (rental income) of a year straight from the property management (Hausverwaltung): "
+                    "ONE API call fetches its DATEV Buchungsstapel and the object master data (location, "
+                    "Aktenzeichen, living area), then the same as rental_income_datev: sum per line, surplus, "
+                    "warnings, check=true lets ERiC check an ESt XML of a fictitious test person (nothing is "
+                    "sent). Address and token are set in the tab 'DATEV → Anlage V' (token also from "
+                    "~/.hv_api_token). Saves the JSON and the fetched CSV to the taxsoma folder.",
+     "inputSchema": {"type": "object", "required": ["year"], "properties": {
+         "year": {"type": "integer", "description": "tax year, e.g. 2025"},
+         "check": {"type": "boolean", "default": True}}}},
     {"name": "capital_income_kap",
      "description": "Import bank statements of capital income (PDF 'Ertraegnisaufstellung' with KAP columns, e.g. "
                     "flatexDEGIRO / EquatePlus employee shares) into the Anlage KAP of the income tax return "
@@ -209,6 +219,8 @@ def _call(api, name, a):
         return api.euer_build(a["data"], bool(a.get("real_case")))
     if name == "rental_income_datev":
         return api.datev_anlage_v(a["path"], bool(a.get("check", True)))
+    if name == "rental_income_hv":
+        return api.hv_anlage_v(int(a["year"]), bool(a.get("check", True)))
     if name == "capital_income_kap":
         return api.kap_import(a["paths"], a.get("year"), bool(a.get("dry_run")))
     if name == "list_sent":

@@ -111,12 +111,18 @@ def load_objekt(csv_path, res=None):
         return None
     with open(path, encoding="utf-8") as f:
         d = json.load(f)
+    return apply_objekt(d, res, os.path.basename(path))
+
+
+def apply_objekt(d, res=None, source="Objektangaben"):
+    """Check object master data (format hv-anlage-v-objekt, from a file or the hv API) and store the
+    single object in res["objekt"]; problems go to res["warnungen"]. Returns the object dict or None."""
     obs = d.get("objekte") or []
     warn = res["warnungen"] if res is not None else []
     if d.get("jahr") and res is not None and int(d["jahr"]) != res["jahr"]:
-        warn.append(f"Objektangaben {os.path.basename(path)} sind für {d['jahr']}, der Buchungsstapel für {res['jahr']}.")
+        warn.append(f"Objektangaben {source} sind für {d['jahr']}, der Buchungsstapel für {res['jahr']}.")
     if len(obs) != 1:
-        warn.append(f"{os.path.basename(path)}: {len(obs)} Objekte, die Anlage V braucht genau eines - nicht übernommen.")
+        warn.append(f"{source}: {len(obs)} Objekte, die Anlage V braucht genau eines - nicht übernommen.")
         return None
     o = obs[0]
     for k, t in (("aktenzeichen", "Aktenzeichen laut Grundsteuermessbescheid"), ("gesamtwohnflaeche", "Gesamtwohnfläche")):

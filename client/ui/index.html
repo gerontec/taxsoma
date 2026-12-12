@@ -168,8 +168,15 @@ td:first-child { color:var(--muted); width:34%; }
   <div class="card">
     <h2>DATEV importieren → Anlage V (Vermietung)</h2>
     <p class="note">Buchungsstapel im DATEV-Format (EXTF, Kontenrahmen SKR04), z. B. aus der Hausverwaltung (Reiter „DATEV Export“). taxsoma summiert die Konten je Zeile der Anlage V: Mieteinnahmen, Umlagen, AfA, Schuldzinsen, Erhaltung, Betriebs-, Verwaltungs- und sonstige Kosten. Bank- und Kautionskonten bleiben außen vor, unbekannte Konten werden gemeldet. Die Prüfung baut eine Steuererklärung für eine erfundene Testperson mit dieser Anlage V und lässt sie von ERiC prüfen – gesendet wird nichts, Ihre eigene Erklärung bleibt unverändert. Liegt neben der CSV die Datei <code>…_objekt.json</code> der Hausverwaltung (Lage, Aktenzeichen laut Grundsteuermessbescheid, Gesamtwohnfläche), wird sie automatisch übernommen.</p>
-    <div class="row"><input id="dCsv" readonly placeholder="keine Datei"><button class="ghost" id="dOpen">Öffnen …</button></div>
+    <h3>Aus der Hausverwaltung abrufen</h3>
+    <p class="note">Ein Aufruf holt Buchungsstapel und Objektangaben des Jahres direkt von der Hausverwaltung (<code>api.php/anlage_v</code>) – kein Herunterladen, keine Dateien von Hand. Das API-Token erzeugt die Hausverwaltung (<code>php tools/api_token.php create &lt;benutzer&gt;</code>); es wird nur in Ihren Einstellungen gespeichert.</p>
+    <label for="hvUrl">Adresse der Hausverwaltung</label><input id="hvUrl" placeholder="https://hv.example.de">
+    <label for="hvTok">API-Token</label><input id="hvTok" type="password" placeholder="gespeichert lassen">
+    <label for="hvYear">Steuerjahr</label><input id="hvYear" inputmode="numeric" placeholder="z. B. 2025">
     <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="dCheck" style="width:auto" checked> mit ERiC prüfen</label>
+    <button id="hvRun">Abrufen &amp; prüfen</button>
+    <h3>… oder DATEV-Datei öffnen</h3>
+    <div class="row"><input id="dCsv" readonly placeholder="keine Datei"><button class="ghost" id="dOpen">Öffnen …</button></div>
     <button id="dRun" disabled>Importieren</button>
     <div id="dOut"></div>
   </div>
@@ -535,12 +542,20 @@ $('eBuild').onclick = async () => {
 
 // ---------- DATEV -> Anlage V ----------
 $('dOpen').onclick = async () => { const r = await api.open_file('csv'); if (r.ok && r.path) { $('dCsv').value = r.path; $('dRun').disabled = false; } };
-$('dRun').onclick = async () => {
-  const r = await call($('dRun'), () => api.datev_anlage_v($('dCsv').value, $('dCheck').checked));
+const dShow = r => {
   if (!r.summary) { $('dOut').innerHTML = fail(r); return; }
   const c = r.check;
   $('dOut').innerHTML = (c ? `<p class="${c.ok ? 'ok' : 'err'}">${c.ok ? 'ERiC: Anlage V fehlerfrei (Testfall, nicht gesendet)' : 'ERiC meldet Fehler'}</p>` + (c.ok ? '' : `<pre>${esc(String(c.result || ''))}</pre>`) : '') +
-    `<pre>${esc(r.text)}</pre><p class="note">Gespeichert: ${esc(r.path)}</p>`;
+    `<pre>${esc(r.text)}</pre><p class="note">Gespeichert: ${esc(r.path)}${r.csv ? ' · abgerufener Buchungsstapel: ' + esc(r.csv) : ''}</p>`;
+};
+$('dRun').onclick = async () => dShow(await call($('dRun'), () => api.datev_anlage_v($('dCsv').value, $('dCheck').checked)));
+$('hvYear').value = new Date().getFullYear() - 1;
+const hvInit = () => api.hv_config().then(r => { if (r.ok) { $('hvUrl').value = r.url || ''; $('hvTok').placeholder = r.token_set ? 'gespeichert' : 'Token eintragen'; } });
+$('hvRun').onclick = async () => {
+  const cfg = await api.hv_config($('hvUrl').value, $('hvTok').value || null);
+  if (!cfg.ok) { $('dOut').innerHTML = fail(cfg); return; }
+  $('hvTok').value = ''; $('hvTok').placeholder = cfg.token_set ? 'gespeichert' : 'Token eintragen';
+  dShow(await call($('hvRun'), () => api.hv_anlage_v(parseInt($('hvYear').value, 10), $('dCheck').checked)));
 };
 
 // ---------- Bank statements -> Anlage KAP ----------
@@ -792,7 +807,7 @@ async function restoreState() {
 }
 
 window.addEventListener('pywebviewready', async () => {
-  api = window.pywebview.api; await consentGate(); await refresh(); await restoreState(); loadQueue(); upAutoStart(); belegeStatus();
+  api = window.pywebview.api; await consentGate(); await refresh(); await restoreState(); loadQueue(); upAutoStart(); belegeStatus(); hvInit();
   const c = await api.mcp_config(); if (c.ok) $('mcpCfg').textContent = c.config;
 });
 </script>

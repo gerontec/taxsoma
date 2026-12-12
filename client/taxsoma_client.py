@@ -27,7 +27,7 @@ import traceback
 
 FROZEN = getattr(sys, "frozen", False)
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-APP_VERSION = "0.3.8"
+APP_VERSION = "0.3.9"
 ERIC_HINWEISE = 610001003  # plausible, hints only
 # pywebview accepts only letters, digits and spaces before the brackets (no "-"):
 # a bad filter raises and the dialog never opens; --selftest checks these
@@ -142,7 +142,8 @@ def tag_text(xml, tag):
 
 
 class Settings:
-    KEYS = ("eric_dir", "cert", "out_dir", "consent", "absender", "auto_update", "auto_belege", "belege_idnrs")
+    KEYS = ("eric_dir", "cert", "out_dir", "consent", "absender", "auto_update", "auto_belege", "belege_idnrs",
+            "hv_url", "hv_token")
 
     def __init__(self):
         self.path = os.path.join(config_dir(), "settings.json")
@@ -862,6 +863,10 @@ class Api:
         head, bk = datev_import.parse_extf(path)
         res = datev_import.anlage_v(head, bk)
         datev_import.load_objekt(path, res)   # <name>_objekt.json next to the CSV, if any
+        return self._anlage_v_finish(res, pruefen)
+
+    def _anlage_v_finish(self, res, pruefen):
+        import datev_import
         name = re.sub(r"\W+", "_", f"anlage_v{res['jahr']}_{res['bezeichnung']}").strip("_")
         base = self._out("anlage_v", name)
         os.makedirs(os.path.dirname(base), mode=0o700, exist_ok=True)
@@ -877,6 +882,82 @@ class Api:
                 private_write(base + "_testfall.xml", r.pop("xml"))
                 out["xml"] = base + "_testfall.xml"
             out["check"], out["ok"] = r, r["ok"]
+        return out
+
+    # ---------- Anlage V straight from the property management (hv API) ----------
+    def _hv_token(self):
+        """API token of the property management: setting, else env HV_API_TOKEN, else ~/.hv_api_token."""
+        t = self._settings.get("hv_token") or os.environ.get("HV_API_TOKEN", "")
+        if not t:
+            p = os.path.join(os.path.expanduser("~"), ".hv_api_token")
+            if os.path.exists(p):
+                with open(p, encoding="utf-8") as f:
+                    t = f.read().strip()
+        return t
+
+    @_wrap
+    def hv_config(self, url=None, token=None):
+        """Read (no arguments) or store the address and API token of the property management.
+        The token is stored in settings.json (only readable by the user) and never returned."""
+        if url is not None:
+            url = url.strip().rstrip("/")
+            if url and not re.match(r"^https://[^\s/]+", url):
+                raise ValueError("Adresse der Hausverwaltung muss mit https:// beginnen")
+            self._settings.set("hv_url", url)
+        if token:
+            self._settings.set("hv_token", token.strip())
+        return {"ok": True, "url": self._settings.get("hv_url"), "token_set": bool(self._hv_token())}
+
+    def hv_fetch(self, year):
+        """ONE call to the property management: GET <hv_url>/api.php/anlage_v?year=YYYY returns the
+        Buchungsstapel (CSV text), the object master data and the warnings of the export."""
+        import urllib.error
+        import urllib.request
+        url, tok = self._settings.get("hv_url"), self._hv_token()
+        if not url:
+            raise RuntimeError("Adresse der Hausverwaltung fehlt (z. B. https://hv.example.de)")
+        if not tok:
+            raise RuntimeError("API-Token der Hausverwaltung fehlt")
+        req = urllib.request.Request(f"{url}/api.php/anlage_v?year={int(year)}",
+                                     headers={"X-HV-Token": tok, "Accept": "application/json",
+                                              "User-Agent": f"taxsoma/{APP_VERSION}"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                d = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                msg = json.loads(e.read().decode("utf-8")).get("error", "")
+            except ValueError:
+                msg = ""
+            raise RuntimeError(f"Hausverwaltung antwortet {e.code}: {msg or e.reason}") from None
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"Hausverwaltung nicht erreichbar: {e.reason}") from None
+        if d.get("format") != "hv-anlage-v":
+            raise RuntimeError("Antwort der Hausverwaltung ist kein Anlage-V-Paket (format hv-anlage-v)")
+        return d
+
+    @_wrap
+    def hv_anlage_v(self, year, pruefen=True):
+        """Anlage V of a year straight from the property management: one API call fetches Buchungsstapel
+        + object data, then sum per line, save, and (pruefen) ERiC check as for a DATEV file. The
+        fetched CSV and _objekt.json are kept in <daten>/anlage_v/hv as a record."""
+        import datev_import
+        d = self.hv_fetch(year)
+        raw = d["buchungsstapel"].encode("cp1252", errors="replace")
+        folder = self._out("anlage_v", "hv")
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        csv_path = os.path.join(folder, os.path.basename(d.get("dateiname") or f"EXTF_Buchungsstapel_HV_{int(year)}.csv"))
+        private_write(csv_path, raw)
+        head, bk = datev_import.parse_extf(raw)
+        res = datev_import.anlage_v(head, bk)
+        res["warnungen"] += [f"Hausverwaltung: {w}" for w in d.get("warnungen") or []]
+        if d.get("objekt"):
+            private_write(re.sub(r"\.csv$", "", csv_path, flags=re.I) + "_objekt.json",
+                          json.dumps(d["objekt"], ensure_ascii=False, indent=1))
+            datev_import.apply_objekt(d["objekt"], res, "Objektangaben der Hausverwaltung")
+        res["quelle"] = f"{self._settings.get('hv_url')} ({dt.datetime.now().isoformat(timespec='seconds')})"
+        out = self._anlage_v_finish(res, pruefen)
+        out["csv"] = csv_path
         return out
 
     # ---------- logs ("Log" tab) ----------
