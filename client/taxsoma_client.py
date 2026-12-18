@@ -1307,7 +1307,8 @@ def window_size(webview, scale=None):
 def main(argv):
     api = Api()
     # command line: taxsoma <befehl> ... (first argument a word, not an option); see cli.py
-    if argv and not argv[0].startswith("-"):
+    # -h/--help too: it used to fall through and open the window, which hangs a scripted call
+    if argv and (not argv[0].startswith("-") or argv[0] in ("-h", "--help")):
         import cli
         sys.exit(cli.main(api, argv))
     if "--mcp" in argv:

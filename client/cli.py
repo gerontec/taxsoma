@@ -8,6 +8,7 @@
     taxsoma steuer --year 2025                     income tax calculation of est/est2025.json
     taxsoma <command> --json '{"key": ...}'        arguments as one JSON object
     taxsoma <command> ... --ausgabe json           full result as JSON (default: readable text)
+    taxsoma llm [<tool> '<json>' | <tool> -]       for language models: JSON in, one JSON document out
 
 On Windows the window program taxsoma.exe has no console: use taxsoma-cli.cmd next to it (it waits for
 the result and passes the exit code). Exit code 0 = ok, 1 = the command reported an error, 2 = usage.
@@ -100,7 +101,8 @@ def usage(tools, cmd=None, out=None):
     for short, (name, text) in COMMANDS.items():
         if name in tools:
             print(f"  {short:15} {text}", file=out)
-    print("\nOptionen eines Befehls: taxsoma hilfe <befehl>. Ergebnis als JSON: --ausgabe json.", file=out)
+    print("\nOptionen eines Befehls: taxsoma hilfe <befehl>. Ergebnis als JSON: --ausgabe json.\n"
+          "Für Sprachmodelle: taxsoma llm (nur JSON, Werkzeugliste mit Schema).", file=out)
     return 0
 
 
@@ -186,7 +188,82 @@ def main(api, argv):
         return 1
 
 
+LLM_USAGE = ("taxsoma llm                      -> this JSON: all tools with input schema\n"
+             "taxsoma llm <tool> '<json>'      -> call a tool, arguments as one JSON object\n"
+             "taxsoma llm <tool> -             -> arguments as JSON from stdin (also when stdin is a pipe)\n"
+             "<tool> = tool name or short command (e.g. erbst = inheritance_gift_tax). stdout carries exactly "
+             "one JSON document; errors are {\"ok\": false, \"error\": ...}. Exit code 0 ok, 1 the tool "
+             "reported an error, 2 bad call. No window is opened and nothing is sent.")
+
+
+def _check_args(params, schema):
+    """Unknown keys, missing required keys and plain type errors, so the model gets a precise message."""
+    props = schema.get("properties", {})
+    unknown = [k for k in params if k not in props]
+    if unknown:
+        return f"unknown argument(s) {unknown}; allowed: {sorted(props)}"
+    missing = [k for k in schema.get("required", []) if k not in params]
+    if missing:
+        return f"missing required argument(s) {missing}"
+    types = {"string": str, "integer": int, "number": (int, float), "boolean": bool,
+             "array": list, "object": (dict, str)}
+    for k, v in params.items():
+        typ = props[k].get("type")
+        ok = types.get(typ)
+        if ok and (not isinstance(v, ok) or (typ in ("integer", "number") and isinstance(v, bool))):
+            return f"argument {k}: expected {typ}, got {type(v).__name__}"
+        enum = props[k].get("enum")
+        if enum and v not in enum:
+            return f"argument {k}: one of {enum}"
+    return None
+
+
+def llm_main(api, argv):
+    """Command line for language models: JSON in, exactly one JSON document out."""
+    tools = _tools()
+
+    def out(obj, code):
+        print(json.dumps(obj, ensure_ascii=False, indent=1))
+        return code
+
+    if not argv or argv[0] in ("tools", "hilfe", "help", "-h", "--help"):
+        short = {v[0]: k for k, v in COMMANDS.items()}
+        return out({"ok": True, "usage": LLM_USAGE,
+                    "tools": [{"name": t["name"], "command": short.get(t["name"]),
+                               "description": t["description"], "inputSchema": t["inputSchema"]}
+                              for t in tools.values()]}, 0)
+    name = _name(argv[0], tools)
+    if not name:
+        return out({"ok": False, "error": f"unknown tool {argv[0]!r}", "tools": sorted(tools)}, 2)
+    if len(argv) > 2:
+        return out({"ok": False, "error": "pass the arguments as ONE JSON object (quote it)",
+                    "usage": LLM_USAGE}, 2)
+    raw = argv[1] if len(argv) == 2 else None
+    if raw == "-" or (raw is None and sys.stdin is not None and not sys.stdin.isatty()):
+        raw = sys.stdin.read()
+    try:
+        params = json.loads(raw) if raw and raw.strip() else {}
+    except json.JSONDecodeError as e:
+        return out({"ok": False, "error": f"arguments are no valid JSON: {e}"}, 2)
+    if not isinstance(params, dict):
+        return out({"ok": False, "error": "arguments must be a JSON object"}, 2)
+    err = _check_args(params, tools[name]["inputSchema"])
+    if err:
+        return out({"ok": False, "tool": name, "error": err, "inputSchema": tools[name]["inputSchema"]}, 2)
+    import mcp_server
+    try:
+        res = mcp_server._call(api, name, params)
+    except Exception as e:   # noqa: BLE001 - the model needs the message, not a traceback
+        return out({"ok": False, "tool": name, "error": f"{type(e).__name__}: {e}"}, 1)
+    if isinstance(res, dict):
+        res.pop("trace", None)
+        return out(res, 1 if res.get("ok") is False else 0)
+    return out({"ok": True, "result": res}, 0)
+
+
 def _main(api, argv):
+    if argv and argv[0] == "llm":
+        return llm_main(api, argv[1:])
     tools = _tools()
     if not argv or argv[0] in ("hilfe", "help", "-h", "--help", "befehle", "tools"):
         return usage(tools, argv[1] if len(argv) > 1 else None)
