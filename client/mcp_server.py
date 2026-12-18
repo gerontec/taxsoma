@@ -82,6 +82,9 @@ TOOLS = [
          "datum": {"type": "string", "description": "YYYY-MM-DD"},
          "hausrat": {"type": "number"}, "bewegliches": {"type": "number"}, "schulden": {"type": "number"},
          "erbfallkosten": {"type": "number"}, "erwerbsnebenkosten": {"type": "number"},
+         "pauschale": {"type": "boolean", "default": True,
+                       "description": "inheritance only: lump sum for estate costs (§ 10 Abs. 5 Nr. 3); "
+                                      "false for a Pflichtteil or legacy, then only proven erbfallkosten"},
          "steuerfrei": {"type": "number", "description": "other exemptions, e.g. family home"},
          "alter_erwerber": {"type": "integer"}, "versorgungsbezuege_kapitalwert": {"type": "number"},
          "vorerwerbe": {"type": "array", "items": {"type": "object", "properties": {

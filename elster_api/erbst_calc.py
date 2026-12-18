@@ -117,6 +117,7 @@ def calc(d):
     """d: art, verwandtschaft (49-67), erwerb (tax value of everything acquired, incl. hausrat and
     bewegliches), optional: datum (YYYY-MM-DD), hausrat, bewegliches, schulden (debts taken over,
     estate debts), erbfallkosten (actual costs; on death the lump sum applies if higher),
+    pauschale (default true; false for a Pflichtteil or legacy: no lump sum, only proven costs),
     steuerfrei (other exemptions), alter_erwerber (for children's pension allowance),
     versorgungsbezuege_kapitalwert, vorerwerbe: [{wert, gezahlte_steuer}] within 10 years from the
     same person (§ 14)."""
@@ -143,8 +144,13 @@ def calc(d):
         steps.append(("Schulden/Nachlassverbindlichkeiten (§ 10 Abs. 5)", -schulden))
     if art == "erbschaft":
         pauschale = 15000 if year >= 2025 else 10300  # raised by the Jahressteuergesetz 2024
-        kosten = max(float(d.get("erbfallkosten") or 0), pauschale)
-        steps.append((f"Erbfallkosten (§ 10 Abs. 5 Nr. 3, mindestens Pauschale {pauschale} €)", -kosten))
+        if d.get("pauschale", True):
+            kosten = max(float(d.get("erbfallkosten") or 0), pauschale)
+            steps.append((f"Erbfallkosten (§ 10 Abs. 5 Nr. 3, mindestens Pauschale {pauschale} €)", -kosten))
+        else:  # Pflichtteil/Vermaechtnis: the lump sum is for the heirs, here only proven costs
+            kosten = float(d.get("erbfallkosten") or 0)
+            if kosten:
+                steps.append(("Erbfallkosten, nachgewiesen (§ 10 Abs. 5 Nr. 3)", -kosten))
     else:
         kosten = float(d.get("erwerbsnebenkosten") or 0)
         if kosten:
